@@ -1,0 +1,11 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: flash-auth
+
+flash:
+  jwt:
+    secret: flash-wms-oms-jwt-secret-key-2026-must-be-long-enough
+    expiration-ms: 86400000
