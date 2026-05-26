@@ -2,20 +2,25 @@ package com.flash.oms.order.context;
 
 import com.flash.common.exception.BusinessException;
 import com.flash.common.result.ResultCode;
-import com.flash.oms.order.domain.Order;
-import com.flash.oms.order.enums.OrderStatus;
+import com.flash.oms.entity.OmsOrder;
+import com.flash.oms.enums.OrderStatus;
 import com.flash.oms.order.state.OrderState;
 import com.flash.oms.order.state.OrderStateFactory;
+import com.flash.oms.service.OrderStatusLogService;
 import lombok.Getter;
 
 @Getter
 public class OrderContext {
 
-    private final Order order;
+    private final OmsOrder order;
     private OrderState currentState;
+    private final OrderStateFactory stateFactory;
+    private final OrderStatusLogService statusLogService;
 
-    public OrderContext(Order order, OrderStateFactory stateFactory) {
+    public OrderContext(OmsOrder order, OrderStateFactory stateFactory, OrderStatusLogService statusLogService) {
         this.order = order;
+        this.stateFactory = stateFactory;
+        this.statusLogService = statusLogService;
         this.currentState = stateFactory.getState(order.getStatus());
     }
 
@@ -51,12 +56,20 @@ public class OrderContext {
         currentState.cancel(this);
     }
 
-    public void transitionTo(OrderStatus targetStatus) {
-        if (order.getStatus() == targetStatus) {
+    public void transitionTo(OrderStatus targetStatus, String eventCode) {
+        OrderStatus from = order.getStatus();
+        if (from == targetStatus) {
             return;
         }
         order.setStatus(targetStatus);
-        currentState = OrderStateFactory.getStateBean(targetStatus);
+        currentState = stateFactory.getState(targetStatus);
+        if (statusLogService != null) {
+            statusLogService.logTransition(order, from, targetStatus, eventCode);
+        }
+    }
+
+    public void transitionTo(OrderStatus targetStatus) {
+        transitionTo(targetStatus, "TRANSITION");
     }
 
     public void assertStatus(OrderStatus expected) {

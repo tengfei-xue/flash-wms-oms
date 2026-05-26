@@ -1,7 +1,7 @@
 package com.flash.oms.order.state.impl;
 
 import com.flash.oms.order.context.OrderContext;
-import com.flash.oms.order.enums.OrderStatus;
+import com.flash.oms.enums.OrderStatus;
 import com.flash.oms.order.state.AbstractOrderState;
 import org.springframework.stereotype.Component;
 

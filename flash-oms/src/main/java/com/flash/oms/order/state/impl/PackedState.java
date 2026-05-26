@@ -1,7 +1,7 @@
 package com.flash.oms.order.state.impl;
 
 import com.flash.oms.order.context.OrderContext;
-import com.flash.oms.order.enums.OrderStatus;
+import com.flash.oms.enums.OrderStatus;
 import com.flash.oms.order.state.AbstractOrderState;
 import org.springframework.stereotype.Component;
 
@@ -15,6 +15,6 @@ public class PackedState extends AbstractOrderState {
 
     @Override
     public void waitRider(OrderContext context) {
-        context.transitionTo(OrderStatus.WAITING_RIDER);
+        context.transitionTo(OrderStatus.WAITING_RIDER, "WAIT_RIDER");
     }
 }

@@ -1,7 +1,7 @@
 package com.flash.oms.order.state.impl;
 
 import com.flash.oms.order.context.OrderContext;
-import com.flash.oms.order.enums.OrderStatus;
+import com.flash.oms.enums.OrderStatus;
 import com.flash.oms.order.state.AbstractOrderState;
 import org.springframework.stereotype.Component;
 
@@ -15,6 +15,6 @@ public class DeliveringState extends AbstractOrderState {
 
     @Override
     public void sign(OrderContext context) {
-        context.transitionTo(OrderStatus.SIGNED);
+        context.transitionTo(OrderStatus.SIGNED, "SIGN");
     }
 }

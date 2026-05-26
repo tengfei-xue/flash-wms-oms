@@ -2,14 +2,20 @@ package com.flash.wms.dto;
 
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
 @Data
 public class StockDeductRequest {
 
-    @NotBlank(message = "skuId 不能为空")
-    private String skuId;
+    @NotNull(message = "warehouseId 不能为空")
+    private Long warehouseId = 1L;
+
+    @NotBlank(message = "skuCode 不能为空")
+    private String skuCode;
 
     @Min(value = 1, message = "扣减数量必须大于 0")
     private int quantity;
+
+    private String orderNo;
 }

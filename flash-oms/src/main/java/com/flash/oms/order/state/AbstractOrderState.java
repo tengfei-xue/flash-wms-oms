@@ -2,14 +2,17 @@ package com.flash.oms.order.state;
 
 import com.flash.common.exception.BusinessException;
 import com.flash.common.result.ResultCode;
+import com.flash.oms.enums.OrderStatus;
 import com.flash.oms.order.context.OrderContext;
-import com.flash.oms.order.enums.OrderStatus;
 
 public abstract class AbstractOrderState implements OrderState {
 
+    /**
+     * ???????????
+     */
     protected void reject(String action) {
         throw new BusinessException(ResultCode.ORDER_STATUS_ERROR.getCode(),
-                "当前状态 [" + status() + "] 不允许执行: " + action);
+                "???? [" + status() + "] ?????: " + action);
     }
 
     @Override

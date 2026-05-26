@@ -2,7 +2,7 @@ package com.flash.oms.order.state;
 
 import com.flash.common.exception.BusinessException;
 import com.flash.common.result.ResultCode;
-import com.flash.oms.order.enums.OrderStatus;
+import com.flash.oms.enums.OrderStatus;
 import com.flash.oms.order.state.impl.AllocatingState;
 import com.flash.oms.order.state.impl.CancelledState;
 import com.flash.oms.order.state.impl.DeliveringState;
@@ -43,15 +43,10 @@ public class OrderStateFactory {
         STATE_MAP.put(OrderStatus.CANCELLED, cancelledState);
     }
 
+    /**
+     * ??????????
+     */
     public OrderState getState(OrderStatus status) {
-        OrderState state = STATE_MAP.get(status);
-        if (state == null) {
-            throw new BusinessException(ResultCode.ORDER_STATUS_ERROR);
-        }
-        return state;
-    }
-
-    public static OrderState getStateBean(OrderStatus status) {
         OrderState state = STATE_MAP.get(status);
         if (state == null) {
             throw new BusinessException(ResultCode.ORDER_STATUS_ERROR);

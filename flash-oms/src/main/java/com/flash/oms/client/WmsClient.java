@@ -19,15 +19,21 @@ public class WmsClient {
     @Value("${flash.wms.base-url}")
     private String wmsBaseUrl;
 
-    public void deductStock(String skuId, int quantity) {
+    public void reserveStock(Long warehouseId, String skuCode, int quantity,
+                             String orderNo, Long orderId, Long orderItemId) {
         Map<String, Object> body = new HashMap<>();
-        body.put("skuId", skuId);
+        body.put("warehouseId", warehouseId);
+        body.put("skuCode", skuCode);
         body.put("quantity", quantity);
+        body.put("orderNo", orderNo);
+        body.put("orderId", orderId);
+        body.put("orderItemId", orderItemId);
         try {
-            restTemplate.postForObject(wmsBaseUrl + "/inventory/deduct", body, Map.class);
-            log.info("调用 WMS 扣减库存成功: skuId={}, quantity={}", skuId, quantity);
+            restTemplate.postForObject(wmsBaseUrl + "/inventory/reserve", body, Map.class);
+            log.info("调用 WMS 预占库存成功: warehouseId={}, skuCode={}, qty={}", warehouseId, skuCode, quantity);
         } catch (Exception e) {
-            log.warn("调用 WMS 扣减库存失败（骨架模式可忽略）: {}", e.getMessage());
+            log.warn("调用 WMS 预占库存失败: {}", e.getMessage());
+            throw e;
         }
     }
 }

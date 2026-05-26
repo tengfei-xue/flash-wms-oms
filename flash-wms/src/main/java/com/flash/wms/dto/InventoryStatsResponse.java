@@ -7,9 +7,12 @@ import lombok.Data;
 @AllArgsConstructor
 public class InventoryStatsResponse {
 
-    private String skuId;
+    private Long warehouseId;
+    private String skuCode;
     private String skuName;
-    private int stock;
-    private int redisStock;
+    private int physicalQty;
+    private int lockedQty;
+    private int availableQty;
+    private int redisAvailableQty;
     private double dailySalesVelocity;
 }

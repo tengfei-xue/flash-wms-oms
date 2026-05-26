@@ -1,0 +1,26 @@
+package com.flash.oms.enums;
+
+/**
+ * 订单状态（与 oms_order.order_status 字段一致）
+ */
+public enum OrderStatus {
+
+    /** 待支付 */
+    PENDING_PAYMENT,
+    /** 已支付 */
+    PAID,
+    /** 分配仓库 */
+    ALLOCATING,
+    /** 拣货中 */
+    PICKING,
+    /** 已打包 */
+    PACKED,
+    /** 等待骑手 */
+    WAITING_RIDER,
+    /** 配送中 */
+    DELIVERING,
+    /** 已签收 */
+    SIGNED,
+    /** 已取消 */
+    CANCELLED
+}

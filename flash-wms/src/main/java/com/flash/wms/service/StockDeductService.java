@@ -25,9 +25,13 @@ public class StockDeductService {
     private final RedisScript<Long> stockDeductScript;
     private final RedissonClient redissonClient;
 
-    public StockDeductResponse deduct(String skuId, int quantity) {
-        String stockKey = STOCK_KEY_PREFIX + skuId;
-        String lockKey = "flash:lock:stock:" + skuId;
+    public String buildStockKey(Long warehouseId, String skuCode) {
+        return STOCK_KEY_PREFIX + warehouseId + ":" + skuCode;
+    }
+
+    public StockDeductResponse deductAvailable(Long warehouseId, String skuCode, int quantity) {
+        String stockKey = buildStockKey(warehouseId, skuCode);
+        String lockKey = "flash:lock:stock:" + warehouseId + ":" + skuCode;
         RLock lock = redissonClient.getLock(lockKey);
 
         try {
@@ -41,7 +45,7 @@ public class StockDeductService {
             if (remaining == null || remaining < 0) {
                 throw new BusinessException(ResultCode.STOCK_NOT_ENOUGH);
             }
-            return new StockDeductResponse(skuId, remaining.intValue());
+            return new StockDeductResponse(warehouseId, skuCode, remaining.intValue());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(), "库存扣减被中断");
@@ -52,12 +56,12 @@ public class StockDeductService {
         }
     }
 
-    public void syncStockToRedis(String skuId, int stock) {
-        stringRedisTemplate.opsForValue().set(STOCK_KEY_PREFIX + skuId, String.valueOf(stock));
+    public void syncAvailableToRedis(Long warehouseId, String skuCode, int availableQty) {
+        stringRedisTemplate.opsForValue().set(buildStockKey(warehouseId, skuCode), String.valueOf(availableQty));
     }
 
-    public int getRedisStock(String skuId) {
-        String value = stringRedisTemplate.opsForValue().get(STOCK_KEY_PREFIX + skuId);
+    public int getRedisAvailable(Long warehouseId, String skuCode) {
+        String value = stringRedisTemplate.opsForValue().get(buildStockKey(warehouseId, skuCode));
         return value == null ? 0 : Integer.parseInt(value);
     }
 }

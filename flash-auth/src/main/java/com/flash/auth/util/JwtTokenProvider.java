@@ -46,10 +46,15 @@ public class JwtTokenProvider {
     public String generateToken(String username) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + expirationMs);
+        // 创建JWT
         return Jwts.builder()
+                // 设置JWT的主体为用户名
                 .subject(username)
+                // 设置JWT的签发时间为当前时间
                 .issuedAt(now)
+                // 设置JWT的过期时间为当前时间加上过期时间
                 .expiration(expiry)
+                // 使用HMAC-SHA算法和密钥进行签名
                 .signWith(secretKey)
                 .compact();
     }
