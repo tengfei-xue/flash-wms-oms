@@ -28,9 +28,9 @@ docker compose up -d
 ```
 
 服务端口：
-- MySQL: 3306（库名 `flash_wms_oms`，密码 `root123456`）
+- MySQL: 3306（库名 `flash_wms_oms`，密码 `132465wbs`）
 - Redis: 6379
-- RabbitMQ: 5672（管理台 http://localhost:15672，账号 flash / flash123456）
+- RabbitMQ: 5672（管理台 http://localhost:15672，账号 enge / Xtf258369..）
 
 ### 2. 编译 Java 项目
 
@@ -77,15 +77,15 @@ curl -X POST http://localhost:8081/auth/login ^
 ```bash
 curl -X POST http://localhost:8082/orders ^
   -H "Content-Type: application/json" ^
-  -d "{\"userId\":1,\"skuId\":\"SKU001\",\"quantity\":2}"
+  -d "{\"userId\":1,\"warehouseId\":1,\"channelCode\":\"SELF\",\"skuCode\":\"SKU001\",\"quantity\":2}"
 ```
 
-### Redis Lua 库存扣减
+### WMS 库存预占（示例）
 
 ```bash
-curl -X POST http://localhost:8083/inventory/deduct ^
+curl -X POST http://localhost:8083/inventory/reserve ^
   -H "Content-Type: application/json" ^
-  -d "{\"skuId\":\"SKU001\",\"quantity\":1}"
+  -d "{\"warehouseId\":1,\"skuCode\":\"SKU001\",\"quantity\":1,\"orderNo\":\"ORDTEST001\",\"orderId\":1}"
 ```
 
 ### AI 库存预警

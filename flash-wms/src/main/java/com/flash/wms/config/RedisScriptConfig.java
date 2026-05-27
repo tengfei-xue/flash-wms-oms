@@ -6,24 +6,25 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.script.RedisScript;
 
-import java.util.List;
-
 /**
- * Redis 脚本配置
+ * Redis Lua 脚本注册
  */
 @Configuration
 public class RedisScriptConfig {
 
+  @Bean
+  public RedisScript<Long> stockReserveBatchScript() {
+    DefaultRedisScript<Long> script = new DefaultRedisScript<>();
+    script.setLocation(new ClassPathResource("lua/stock_reserve_batch.lua"));
+    script.setResultType(Long.class);
+    return script;
+  }
 
-    /**
-     * 库存扣减脚本
-     * @return
-     */
-    @Bean
-    public RedisScript<Long> stockDeductScript() {
-        DefaultRedisScript<Long> script = new DefaultRedisScript<>();
-        script.setLocation(new ClassPathResource("lua/stock_deduct.lua"));
-        script.setResultType(Long.class);
-        return script;
-    }
+  @Bean
+  public RedisScript<Long> stockReleaseBatchScript() {
+    DefaultRedisScript<Long> script = new DefaultRedisScript<>();
+    script.setLocation(new ClassPathResource("lua/stock_release_batch.lua"));
+    script.setResultType(Long.class);
+    return script;
+  }
 }

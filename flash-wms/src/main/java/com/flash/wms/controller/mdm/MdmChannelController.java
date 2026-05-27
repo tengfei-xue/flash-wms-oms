@@ -1,0 +1,71 @@
+package com.flash.wms.controller.mdm;
+
+import com.flash.common.entity.MdmChannel;
+import com.flash.common.result.Result;
+import com.flash.wms.dto.common.PageResult;
+import com.flash.wms.dto.mdm.channel.MdmChannelCreateRequest;
+import com.flash.wms.dto.mdm.channel.MdmChannelPageQuery;
+import com.flash.wms.dto.mdm.channel.MdmChannelUpdateRequest;
+import com.flash.wms.service.mdm.MdmChannelService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 渠道管理
+ */
+@RestController
+@RequestMapping("/mdm/channels")
+@RequiredArgsConstructor
+public class MdmChannelController {
+
+    private final MdmChannelService mdmChannelService;
+
+    /**
+     * 创建渠道
+     */
+    @PostMapping
+    public Result<MdmChannel> create(@Valid @RequestBody MdmChannelCreateRequest request) {
+        return Result.success(mdmChannelService.create(request));
+    }
+
+    /**
+     * 更新渠道
+     */
+    @PutMapping("/{id}")
+    public Result<MdmChannel> update(@PathVariable Long id, @RequestBody MdmChannelUpdateRequest request) {
+        return Result.success(mdmChannelService.update(id, request));
+    }
+
+    /**
+     * 删除渠道
+     */
+    @DeleteMapping("/{id}")
+    public Result<Void> delete(@PathVariable Long id) {
+        mdmChannelService.delete(id);
+        return Result.success();
+    }
+
+    /**
+     * 根据ID获取渠道
+     */
+    @GetMapping("/{id}")
+    public Result<MdmChannel> get(@PathVariable Long id) {
+        return Result.success(mdmChannelService.getById(id));
+    }
+
+    /**
+     * 分页查询渠道
+     */
+    @GetMapping
+    public Result<PageResult<MdmChannel>> page(MdmChannelPageQuery query) {
+        return Result.success(mdmChannelService.page(query));
+    }
+}

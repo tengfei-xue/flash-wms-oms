@@ -17,6 +17,7 @@ public class StockReserveRequest {
     @Min(value = 1, message = "数量必须大于 0")
     private int quantity;
 
+    @NotBlank(message = "orderNo 不能为空")
     private String orderNo;
     private Long orderId;
     private Long orderItemId;
