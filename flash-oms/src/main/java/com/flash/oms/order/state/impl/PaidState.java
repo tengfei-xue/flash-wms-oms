@@ -15,6 +15,11 @@ public class PaidState extends AbstractOrderState {
 
     @Override
     public void allocate(OrderContext context) {
-        context.transitionTo(OrderStatus.ALLOCATING, "ALLOCATE");
+        context.advanceTo(OrderStatus.ALLOCATING);
+    }
+
+    @Override
+    public void cancel(OrderContext context) {
+        context.advanceTo(OrderStatus.CANCELLED);
     }
 }

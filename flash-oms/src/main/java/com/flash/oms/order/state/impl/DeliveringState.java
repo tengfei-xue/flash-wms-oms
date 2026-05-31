@@ -15,6 +15,6 @@ public class DeliveringState extends AbstractOrderState {
 
     @Override
     public void sign(OrderContext context) {
-        context.transitionTo(OrderStatus.SIGNED, "SIGN");
+        context.advanceTo(OrderStatus.SIGNED);
     }
 }

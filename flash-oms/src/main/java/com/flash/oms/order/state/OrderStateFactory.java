@@ -12,16 +12,27 @@ import com.flash.oms.order.state.impl.PendingPaymentState;
 import com.flash.oms.order.state.impl.PickingState;
 import com.flash.oms.order.state.impl.SignedState;
 import com.flash.oms.order.state.impl.WaitingRiderState;
+import com.flash.oms.order.state.impl.DeliverExceptionalState;
+import com.flash.oms.order.state.impl.WmsExceptionalState;
 import org.springframework.stereotype.Component;
 
 import java.util.EnumMap;
 import java.util.Map;
 
+/**
+ *  订单状态工厂
+ */
 @Component
 public class OrderStateFactory {
 
+    /**
+     * 状态对象集合
+     */
     private static final Map<OrderStatus, OrderState> STATE_MAP = new EnumMap<>(OrderStatus.class);
 
+    /**
+     * 构造函数
+     */
     public OrderStateFactory(
             PendingPaymentState pendingPaymentState,
             PaidState paidState,
@@ -31,7 +42,9 @@ public class OrderStateFactory {
             WaitingRiderState waitingRiderState,
             DeliveringState deliveringState,
             SignedState signedState,
-            CancelledState cancelledState) {
+            CancelledState cancelledState,
+            WmsExceptionalState wmsExceptionalState,
+            DeliverExceptionalState deliverExceptionalState) {
         STATE_MAP.put(OrderStatus.PENDING_PAYMENT, pendingPaymentState);
         STATE_MAP.put(OrderStatus.PAID, paidState);
         STATE_MAP.put(OrderStatus.ALLOCATING, allocatingState);
@@ -41,10 +54,12 @@ public class OrderStateFactory {
         STATE_MAP.put(OrderStatus.DELIVERING, deliveringState);
         STATE_MAP.put(OrderStatus.SIGNED, signedState);
         STATE_MAP.put(OrderStatus.CANCELLED, cancelledState);
+        STATE_MAP.put(OrderStatus.WMS_EXCEPTIONAL, wmsExceptionalState);
+        STATE_MAP.put(OrderStatus.DELIVER_EXCEPTIONAL, deliverExceptionalState);
     }
 
     /**
-     * ??????????
+     * 根据状态获取状态对象
      */
     public OrderState getState(OrderStatus status) {
         OrderState state = STATE_MAP.get(status);

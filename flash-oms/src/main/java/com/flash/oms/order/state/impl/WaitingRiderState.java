@@ -15,6 +15,11 @@ public class WaitingRiderState extends AbstractOrderState {
 
     @Override
     public void deliver(OrderContext context) {
-        context.transitionTo(OrderStatus.DELIVERING, "DELIVER");
+        context.advanceTo(OrderStatus.DELIVERING);
+    }
+
+    @Override
+    public void cancel(OrderContext context) {
+        context.advanceTo(OrderStatus.CANCELLED);
     }
 }

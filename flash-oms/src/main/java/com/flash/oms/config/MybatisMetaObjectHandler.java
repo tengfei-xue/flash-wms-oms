@@ -6,6 +6,9 @@ import org.springframework.context.annotation.Configuration;
 
 import java.time.LocalDateTime;
 
+/**
+ * mybatisplus自动填充配置
+ */
 @Configuration
 public class MybatisMetaObjectHandler implements MetaObjectHandler {
 

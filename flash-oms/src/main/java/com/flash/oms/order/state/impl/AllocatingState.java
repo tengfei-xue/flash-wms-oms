@@ -8,13 +8,24 @@ import org.springframework.stereotype.Component;
 @Component
 public class AllocatingState extends AbstractOrderState {
 
+    /**
+     * 获取状态
+     */
     @Override
     public OrderStatus status() {
         return OrderStatus.ALLOCATING;
     }
 
+    /**
+     * 拣货
+     */
     @Override
     public void pick(OrderContext context) {
-        context.transitionTo(OrderStatus.PICKING, "PICK");
+        context.advanceTo(OrderStatus.PICKING);
+    }
+
+    @Override
+    public void cancel(OrderContext context) {
+        context.advanceTo(OrderStatus.CANCELLED);
     }
 }

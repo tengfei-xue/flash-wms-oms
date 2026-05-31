@@ -6,7 +6,7 @@ import com.flash.oms.order.state.AbstractOrderState;
 import org.springframework.stereotype.Component;
 
 /**
- * ?????
+ *  待支付状态
  */
 @Component
 public class PendingPaymentState extends AbstractOrderState {
@@ -18,11 +18,11 @@ public class PendingPaymentState extends AbstractOrderState {
 
     @Override
     public void pay(OrderContext context) {
-        context.transitionTo(OrderStatus.PAID, "PAY");
+        context.advanceTo(OrderStatus.PAID);
     }
 
     @Override
     public void cancel(OrderContext context) {
-        context.transitionTo(OrderStatus.CANCELLED, "CANCEL");
+        context.advanceTo(OrderStatus.CANCELLED);
     }
 }

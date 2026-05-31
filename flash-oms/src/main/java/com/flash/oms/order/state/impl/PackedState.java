@@ -15,6 +15,11 @@ public class PackedState extends AbstractOrderState {
 
     @Override
     public void waitRider(OrderContext context) {
-        context.transitionTo(OrderStatus.WAITING_RIDER, "WAIT_RIDER");
+        context.advanceTo(OrderStatus.WAITING_RIDER);
+    }
+
+    @Override
+    public void cancel(OrderContext context) {
+        context.advanceTo(OrderStatus.CANCELLED);
     }
 }

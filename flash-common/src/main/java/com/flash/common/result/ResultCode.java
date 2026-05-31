@@ -19,7 +19,8 @@ public enum ResultCode {
     RESERVE_NOT_FOUND(1004, "无可用预占记录"),
     DATA_EXISTS(1005, "数据已存在"),
     DATA_IN_USE(1006, "数据被引用无法删除"),
-    INVENTORY_BALANCE_ERROR(1007, "库存三账不平衡");
+    INVENTORY_BALANCE_ERROR(1007, "库存三账不平衡"),
+    ORDER_AMOUNT_RISK(1008, "订单金额风控拒单");
 
     private final int code;
     private final String message;

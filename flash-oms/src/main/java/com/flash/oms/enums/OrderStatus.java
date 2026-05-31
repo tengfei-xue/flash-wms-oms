@@ -5,22 +5,48 @@ package com.flash.oms.enums;
  */
 public enum OrderStatus {
 
-    /** 待支付 */
+    /**
+     * 待支付
+     */
     PENDING_PAYMENT,
-    /** 已支付 */
+    /**
+     *  已支付
+     */
     PAID,
-    /** 分配仓库 */
+    /**
+     *  分配仓库
+     */
     ALLOCATING,
-    /** 拣货中 */
+    /**
+     *  拣货中
+     */
     PICKING,
-    /** 已打包 */
+    /**
+     *  已打包
+     */
     PACKED,
-    /** 等待骑手 */
+    /**
+     *  等待骑手
+     */
     WAITING_RIDER,
-    /** 配送中 */
+    /**
+     *  配送中
+     */
     DELIVERING,
-    /** 已签收 */
+    /**
+     *  已签收
+     */
     SIGNED,
-    /** 已取消 */
-    CANCELLED
+    /**
+     *  已取消
+     */
+    CANCELLED,
+    /**
+     * WMS 预占异常（网络超时/未知异常），等待重试或人工处理
+     */
+    WMS_EXCEPTIONAL,
+    /**
+     * WMS 出库确认异常（confirm 超时/未知），等待幂等重试 deliver
+     */
+    DELIVER_EXCEPTIONAL
 }

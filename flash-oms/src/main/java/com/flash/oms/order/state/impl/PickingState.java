@@ -15,6 +15,11 @@ public class PickingState extends AbstractOrderState {
 
     @Override
     public void pack(OrderContext context) {
-        context.transitionTo(OrderStatus.PACKED, "PACK");
+        context.advanceTo(OrderStatus.PACKED);
+    }
+
+    @Override
+    public void cancel(OrderContext context) {
+        context.advanceTo(OrderStatus.CANCELLED);
     }
 }
