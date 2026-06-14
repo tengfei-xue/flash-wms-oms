@@ -1,6 +1,6 @@
 package com.flash.oms.config;
 
-import com.flash.common.constant.MqConstants;
+import com.flash.oms.constant.MqConstants;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.Queue;

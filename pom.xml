@@ -16,13 +16,20 @@
     <version>1.0.0-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>flash-wms-oms</name>
-    <description>闪流即时零售订单与仓储高可用流转平台</description>
+    <description>?????????????????? - ???? POM</description>
 
     <modules>
+        <!-- ?????? -->
         <module>flash-common</module>
+        <!-- ?????? -->
         <module>flash-auth</module>
+        <!-- ????? -->
         <module>flash-oms</module>
+        <!-- ????? -->
         <module>flash-wms</module>
+        <module>flash-admin</module>
+        <!-- API ?? -->
+        <module>flash-gateway</module>
     </modules>
 
     <properties>
@@ -32,45 +39,92 @@
         <redisson.version>3.27.2</redisson.version>
         <jjwt.version>0.12.5</jjwt.version>
         <springdoc.version>2.5.0</springdoc.version>
+        <spring-cloud.version>2023.0.1</spring-cloud.version>
+        <spring-cloud-alibaba.version>2023.0.1.0</spring-cloud-alibaba.version>
+        <druid.version>1.2.23</druid.version>
     </properties>
 
+    <!-- ?????????????????????????????????? -->
     <dependencyManagement>
         <dependencies>
-            <!-- 依赖版本管理 -->
+            <!-- ============================== -->
+            <!-- ????????? -->
+            <!-- ============================== -->
+            
+            <!-- flash-common-core: ???????????????Result???? Mybatis/Redis ????? -->
             <dependency>
                 <groupId>com.flash</groupId>
-                <artifactId>flash-common</artifactId>
+                <artifactId>flash-common-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            <!-- mybatis-plus -->
+            
+            <!-- flash-common-api: ??????????????? Entity ? DTO -->
+            <dependency>
+                <groupId>com.flash</groupId>
+                <artifactId>flash-common-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- flash-auth-client: ?????????? ResourceServer ? JwtFilter ????? -->
+            <dependency>
+                <groupId>com.flash</groupId>
+                <artifactId>flash-auth-client</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- ============================== -->
+            <!-- ????????? -->
+            <!-- ============================== -->
+            
+            <!-- MyBatis-Plus ???????????????? -->
             <dependency>
                 <groupId>com.baomidou</groupId>
                 <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
                 <version>${mybatis-plus.version}</version>
             </dependency>
-            <!-- redisson -->
+            
+            <!-- Redisson ?????????????????? -->
             <dependency>
                 <groupId>org.redisson</groupId>
                 <artifactId>redisson-spring-boot-starter</artifactId>
                 <version>${redisson.version}</version>
             </dependency>
-            <!-- jwt -->
+            
+            <!-- JWT ????????????????????? -->
             <dependency>
                 <groupId>io.jsonwebtoken</groupId>
                 <artifactId>jjwt-api</artifactId>
                 <version>${jjwt.version}</version>
             </dependency>
-            <!-- jwt-impl -->
             <dependency>
                 <groupId>io.jsonwebtoken</groupId>
                 <artifactId>jjwt-impl</artifactId>
                 <version>${jjwt.version}</version>
             </dependency>
-            <!-- jwt-jackson -->
             <dependency>
                 <groupId>io.jsonwebtoken</groupId>
                 <artifactId>jjwt-jackson</artifactId>
                 <version>${jjwt.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>com.alibaba.cloud</groupId>
+                <artifactId>spring-cloud-alibaba-dependencies</artifactId>
+                <version>${spring-cloud-alibaba.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>com.alibaba</groupId>
+                <artifactId>druid-spring-boot-3-starter</artifactId>
+                <version>${druid.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

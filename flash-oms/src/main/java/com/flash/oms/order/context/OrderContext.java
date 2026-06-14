@@ -1,7 +1,7 @@
 package com.flash.oms.order.context;
 
-import com.flash.common.exception.BusinessException;
-import com.flash.common.result.ResultCode;
+import com.flash.common.core.exception.BusinessException;
+import com.flash.common.core.result.ResultCode;
 import com.flash.oms.entity.OmsOrder;
 import com.flash.oms.enums.OrderStatus;
 import com.flash.oms.order.state.OrderState;
@@ -72,6 +72,52 @@ public class OrderContext {
 
     public void cancel() {
         currentState.cancel(this);
+    }
+
+    public void markWmsExceptional() {
+        if (order.getStatus() != OrderStatus.PENDING_PAYMENT
+                && order.getStatus() != OrderStatus.WMS_PROCESSING) {
+            throw new BusinessException(ResultCode.ORDER_STATUS_ERROR.getCode(),
+                    "订单状态不匹配，无法标记 WMS 异常: " + order.getStatus());
+        }
+        currentState.markWmsExceptional(this);
+    }
+
+    public void recoverWmsReserve() {
+        requireStatus(OrderStatus.WMS_EXCEPTIONAL);
+        currentState.recoverWmsReserve(this);
+    }
+
+    public void beginWmsProcessing() {
+        currentState.beginWmsProcessing(this);
+    }
+
+    public void completeOrphanReserve() {
+        requireStatus(OrderStatus.WMS_PROCESSING);
+        currentState.completeOrphanReserve(this);
+    }
+
+    public void markDeliverExceptional() {
+        if (order.getStatus() == OrderStatus.WAITING_RIDER) {
+            currentState.markDeliverExceptional(this);
+            return;
+        }
+        requireStatus(OrderStatus.DELIVER_PROCESSING);
+        currentState.markDeliverExceptional(this);
+    }
+
+    public void beginDeliverProcessing() {
+        currentState.beginDeliverProcessing(this);
+    }
+
+    public void completeDeliver() {
+        requireStatus(OrderStatus.DELIVER_PROCESSING);
+        currentState.completeDeliver(this);
+    }
+
+    public void recoverDeliverConfirm() {
+        requireStatus(OrderStatus.DELIVER_EXCEPTIONAL);
+        currentState.recoverDeliverConfirm(this);
     }
 
     /**

@@ -3,7 +3,6 @@
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
-
     <parent>
         <groupId>com.flash</groupId>
         <artifactId>flash-wms-oms</artifactId>
@@ -11,28 +10,15 @@
     </parent>
 
     <artifactId>flash-common</artifactId>
+    <packaging>pom</packaging>
     <name>flash-common</name>
-    <description>公共模块：统一响应、异常、基础实体</description>
+    <description>闪流基础共享大包父模块 - 用于管理所有基础设施与通用模型的子模块</description>
 
-    <dependencies>
-        <!-- SpringBoot Web  -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-web</artifactId>
-        </dependency>
-        <!-- MyBatis-Plus 注解 -->
-        <dependency>
-            <groupId>com.baomidou</groupId>
-            <artifactId>mybatis-plus-annotation</artifactId>
-            <version>${mybatis-plus.version}</version>
-        </dependency>
-        <!-- Lombok -->
-        <dependency>
-            <groupId>org.projectlombok</groupId>
-            <artifactId>lombok</artifactId>
-            <optional>true</optional>
-        </dependency>
+    <modules>
+        <!-- 系统基础设施总底座：工具、异常、结果、Entity底座、MyBatis/Redis配置 -->
+        <module>flash-common-core</module>
+        <!-- 业务模型大包：系统所有被跨服务引用的实体类与 DTO -->
+        <module>flash-common-api</module>
+    </modules>
 
-
-    </dependencies>
 </project>

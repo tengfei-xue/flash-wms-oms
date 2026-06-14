@@ -1,7 +1,7 @@
 package com.flash.oms.service.support;
 
-import com.flash.common.exception.BusinessException;
-import com.flash.common.result.ResultCode;
+import com.flash.common.core.exception.BusinessException;
+import com.flash.common.core.result.ResultCode;
 
 import java.math.BigDecimal;
 

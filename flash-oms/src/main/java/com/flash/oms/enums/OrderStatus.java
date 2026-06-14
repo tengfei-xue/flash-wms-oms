@@ -42,9 +42,17 @@ public enum OrderStatus {
      */
     CANCELLED,
     /**
+     * WMS 预占进行中（短事务占坑，RPC 在锁外执行）
+     */
+    WMS_PROCESSING,
+    /**
      * WMS 预占异常（网络超时/未知异常），等待重试或人工处理
      */
     WMS_EXCEPTIONAL,
+    /**
+     * WMS 出库 confirm 进行中（短事务占坑，RPC 在锁外执行）
+     */
+    DELIVER_PROCESSING,
     /**
      * WMS 出库确认异常（confirm 超时/未知），等待幂等重试 deliver
      */

@@ -1,0 +1,6 @@
+
+flash:
+  auth:
+    max-fail-attempts: 5  # 最大失败次数
+    lock-minutes: 5  # 锁定分钟数
+

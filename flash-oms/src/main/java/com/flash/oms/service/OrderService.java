@@ -3,36 +3,31 @@ package com.flash.oms.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.flash.common.entity.MdmSku;
-import com.flash.common.exception.BusinessException;
-import com.flash.common.result.ResultCode;
-import com.flash.oms.client.WmsClient;
-import com.flash.oms.client.WmsBusinessException;
-import com.flash.oms.client.WmsTimeoutException;
-import com.flash.oms.client.WmsUnknownException;
-import com.flash.oms.dto.CreateOrderRequest;
-import com.flash.oms.dto.CreateOrderResponse;
-import com.flash.oms.dto.OrderDetailResponse;
-import com.flash.oms.dto.OrderItemLineResponse;
-import com.flash.oms.dto.OrderMessage;
-import com.flash.oms.dto.OrderPageResponse;
+import com.flash.common.api.dto.inventory.ReserveLineItem;
+import com.flash.common.api.dto.mq.OrderMessage;
+import com.flash.common.core.exception.BusinessException;
+import com.flash.common.core.result.ResultCode;
+import com.flash.oms.dto.*;
 import com.flash.oms.entity.OmsOrder;
-import com.flash.oms.entity.OmsOrderDelivery;
 import com.flash.oms.entity.OmsOrderItem;
 import com.flash.oms.enums.OrderStatus;
-import com.flash.oms.mapper.MdmSkuMapper;
-import com.flash.oms.mapper.OrderDeliveryMapper;
 import com.flash.oms.mapper.OrderItemMapper;
 import com.flash.oms.mapper.OrderMapper;
 import com.flash.oms.mq.OrderProducer;
 import com.flash.oms.service.support.DeliveryGeoValidator;
+import com.flash.oms.service.support.InventoryRpcSupport;
 import com.flash.oms.service.support.OrderConsumeTransactionService;
 import com.flash.oms.service.support.OrderCreationDraft;
+import com.flash.oms.service.support.ReserveLockResult;
+import com.flash.oms.service.support.SkuSnapshotResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,70 +39,94 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class OrderService {
 
+    // 幂等键前缀
+    private static final String IDEMPOTENT_KEY_PREFIX = "flash:order:idempotent:";
+    // 幂等处理中状态
+    private static final String IDEMPOTENT_PROCESSING = "PROCESSING";
+
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
-    private final MdmSkuMapper mdmSkuMapper;
     private final OrderProducer orderProducer;
-    private final WmsClient wmsClient;
+    private final InventoryRpcSupport inventoryRpcSupport;
     private final OrderConsumeTransactionService orderConsumeTransactionService;
+    private final StringRedisTemplate stringRedisTemplate;
 
     /**
-     * 提交订单
+     * 提交订单（Redis 单据级幂等防刷 + 答复幂等）
      */
     public CreateOrderResponse submitOrder(CreateOrderRequest request) {
-        // 验证订单配送请求参数信息
-        validateDeliveryForSubmit(request);
-        if (request.getChannelPayAmount() == null) {
-            throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), "渠道平台实付金额 不能为空，用于渠道实付对账");
-        }
-        // 生成订单号
-        String orderNo = "ORD" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
-        // 验证订单项信息
-        if (request.getItems() == null || request.getItems().isEmpty()) {
-            throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), "items 不能为空");
-        }
-        // 构建订单消息
-        List<OrderMessage.Line> lines = new ArrayList<>();
-        for (CreateOrderRequest.Item item : request.getItems()) {
-            if (item.getQuantity() <= 0) {
-                throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), "数量必须大于 0");
+        String redisKey = IDEMPOTENT_KEY_PREFIX + request.getIdempotentKey();
+        Boolean acquired = stringRedisTemplate.opsForValue()
+                .setIfAbsent(redisKey, IDEMPOTENT_PROCESSING, Duration.ofSeconds(30));
+        if (!Boolean.TRUE.equals(acquired)) {
+            String cached = stringRedisTemplate.opsForValue().get(redisKey);
+            if (isCompletedOrderNo(cached)) {
+                log.info("[答复幂等] idempotentKey={} 命中已完成订单 orderNo={}", request.getIdempotentKey(), cached);
+                return new CreateOrderResponse(cached, "订单已受理（幂等答复）");
             }
-            if (item.getChannelUnitPrice() == null || item.getChannelUnitPrice().compareTo(BigDecimal.ZERO) <= 0) {
-                throw new BusinessException(ResultCode.BAD_REQUEST.getCode(),
-                        "channelUnitPrice 须大于0: " + item.getSkuCode());
-            }
-            findSkuByCode(item.getSkuCode());
-            OrderMessage.Line line = new OrderMessage.Line();
-            line.setSkuCode(item.getSkuCode());
-            line.setQuantity(item.getQuantity());
-            line.setChannelUnitPrice(item.getChannelUnitPrice());
-            lines.add(line);
+            throw new BusinessException(ResultCode.REPEATED_SUBMIT);
         }
 
-        OrderMessage message = new OrderMessage();
-        message.setOrderNo(orderNo);
-        message.setUserId(request.getUserId());
-        message.setWarehouseId(request.getWarehouseId() != null ? request.getWarehouseId() : 1L);
-        message.setChannelCode(request.getChannelCode() != null ? request.getChannelCode() : "SELF");
-        message.setPlatformOrderNo(request.getPlatformOrderNo());
-        message.setLines(lines);
-        message.setDiscountAmount(nvl(request.getDiscountAmount()));
-        message.setDeliveryFee(nvl(request.getDeliveryFee()));
-        message.setChannelPayAmount(request.getChannelPayAmount());
-        message.setChannelOrderTime(request.getChannelOrderTime() != null ? request.getChannelOrderTime() : LocalDateTime.now());
-        message.setExpectDeliveryTime(request.getExpectDeliveryTime());
-        message.setRemark(request.getRemark());
-        message.setReceiverName(request.getReceiverName());
-        message.setReceiverPhone(request.getReceiverPhone());
-        message.setReceiverProvince(request.getReceiverProvince());
-        message.setReceiverCity(request.getReceiverCity());
-        message.setReceiverDistrict(request.getReceiverDistrict());
-        message.setReceiverAddress(request.getReceiverAddress());
-        message.setReceiverLng(request.getReceiverLng());
-        message.setReceiverLat(request.getReceiverLat());
+        try {
+            validateDeliveryForSubmit(request);
+            if (request.getChannelPayAmount() == null) {
+                throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), "渠道平台实付金额 不能为空，用于渠道实付对账");
+            }
+            String orderNo = "ORD" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
+            if (request.getItems() == null || request.getItems().isEmpty()) {
+                throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), "items 不能为空");
+            }
+            List<OrderMessage.Line> lines = new ArrayList<>();
+            for (CreateOrderRequest.Item item : request.getItems()) {
+                if (item.getQuantity() <= 0) {
+                    throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), "数量必须大于 0");
+                }
+                if (item.getChannelUnitPrice() == null || item.getChannelUnitPrice().compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new BusinessException(ResultCode.BAD_REQUEST.getCode(),
+                            "channelUnitPrice 须大于0: " + item.getSkuCode());
+                }
+                SkuSnapshotResolver.requireSkuCode(item.getSkuCode());
+                OrderMessage.Line line = new OrderMessage.Line();
+                line.setSkuCode(item.getSkuCode());
+                line.setQuantity(item.getQuantity());
+                line.setChannelUnitPrice(item.getChannelUnitPrice());
+                lines.add(line);
+            }
 
-        orderProducer.sendCreateOrderMessage(message);
-        return new CreateOrderResponse(orderNo, "订单已受理，等待异步落库");
+            OrderMessage message = new OrderMessage();
+            message.setOrderNo(orderNo);
+            message.setUserId(request.getUserId());
+            message.setWarehouseId(request.getWarehouseId() != null ? request.getWarehouseId() : 1L);
+            message.setChannelCode(request.getChannelCode() != null ? request.getChannelCode() : "SELF");
+            message.setPlatformOrderNo(request.getPlatformOrderNo());
+            message.setLines(lines);
+            message.setDiscountAmount(nvl(request.getDiscountAmount()));
+            message.setDeliveryFee(nvl(request.getDeliveryFee()));
+            message.setChannelPayAmount(request.getChannelPayAmount());
+            message.setChannelOrderTime(request.getChannelOrderTime() != null ? request.getChannelOrderTime() : LocalDateTime.now());
+            message.setExpectDeliveryTime(request.getExpectDeliveryTime());
+            message.setRemark(request.getRemark());
+            message.setReceiverName(request.getReceiverName());
+            message.setReceiverPhone(request.getReceiverPhone());
+            message.setReceiverProvince(request.getReceiverProvince());
+            message.setReceiverCity(request.getReceiverCity());
+            message.setReceiverDistrict(request.getReceiverDistrict());
+            message.setReceiverAddress(request.getReceiverAddress());
+            message.setReceiverLng(request.getReceiverLng());
+            message.setReceiverLat(request.getReceiverLat());
+
+            orderProducer.sendCreateOrderMessage(message);
+
+            stringRedisTemplate.opsForValue().set(redisKey, orderNo, Duration.ofDays(1));
+            return new CreateOrderResponse(orderNo, "订单已受理，等待异步落库");
+        } catch (RuntimeException ex) {
+            stringRedisTemplate.delete(redisKey);
+            throw ex;
+        }
+    }
+
+    private boolean isCompletedOrderNo(String cached) {
+        return StringUtils.hasText(cached) && !IDEMPOTENT_PROCESSING.equals(cached);
     }
 
     /**
@@ -145,66 +164,65 @@ public class OrderService {
             return;
         }
         // 情况2：WMS异常态 → 尝试二次预占
+        // 情况2：WMS 占坑/异常态 → 三阶段自愈
+        if (existing.getStatus() == OrderStatus.WMS_PROCESSING) {
+            resumeOrphanReserve(existing.getOrderNo());
+            return;
+        }
         if (existing.getStatus() == OrderStatus.WMS_EXCEPTIONAL) {
-            retryReserveForExceptionalOrder(existing);
+            retryReserveForExceptionalOrder(existing.getOrderNo());
             return;
         }
         // 情况3：待支付态 → 可能是孤儿预占，需要恢复
         if (existing.getStatus() == OrderStatus.PENDING_PAYMENT) {
-            resumeOrphanReserve(existing);
+            resumeOrphanReserve(existing.getOrderNo());
             return;
         }
         log.info("[幂等跳过] 订单号 {} 已存在，状态={}", existing.getOrderNo(), existing.getStatus());
     }
 
     /**
-     * 治愈「阶段二预占已成功、阶段三未执行」的孤儿预占：凭 orderNo 幂等再次 reserve。
+     * 孤儿预占恢复：阶段一占坑 → 阶段二无锁 RPC → 阶段三短事务收尾。
      */
-    private void resumeOrphanReserve(OmsOrder existing) {
-        List<OmsOrderItem> items = orderItemMapper.selectList(
-                new LambdaQueryWrapper<OmsOrderItem>().eq(OmsOrderItem::getOrderNo, existing.getOrderNo()));
-        if (items.isEmpty()) {
-            throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(),
-                    "[孤儿预占恢复] 订单号 " + existing.getOrderNo() + " 无明细");
+    public void resumeOrphanReserve(String orderNo) {
+        ReserveLockResult lock = orderConsumeTransactionService.phase1LockOrphanReserve(orderNo);
+        if (!lock.proceed()) {
+            return;
         }
-        log.info("[孤儿预占恢复] 订单号 {} 状态=PENDING_PAYMENT，携带相同 orderNo 二次预占", existing.getOrderNo());
+        log.info("[孤儿预占恢复] 订单号 {} 已占坑 WMS_PROCESSING，开始无锁 RPC", orderNo);
         try {
-            // 调用WMS进行库存预占
-            reserveInventory(existing.getWarehouseId(), existing.getOrderNo(), existing.getId(), items);
-            log.info("[孤儿预占恢复] 订单号 {} WMS 幂等预占确认成功", existing.getOrderNo());
-        } catch (WmsBusinessException e) {
-            // 阶段三：短事务收尾，取消订单
-            orderConsumeTransactionService.phase3CancelAfterReserveFailure(existing.getOrderNo(), e.getMessage());
-        } catch (WmsTimeoutException | WmsUnknownException e) {
-            // 阶段三：短事务收尾，标记订单为WMS异常态
-            orderConsumeTransactionService.phase3MarkWmsExceptional(existing.getOrderNo(), e.getMessage());
+            reserveInventory(lock.warehouseId(), lock.orderNo(), lock.orderId(), lock.items());
+            orderConsumeTransactionService.phase3CompleteReserveSuccess(orderNo, "WMS_ORPHAN_OK",
+                    "[孤儿预占恢复] 订单号 " + orderNo + " WMS 幂等预占确认成功，恢复待支付");
+            log.info("[孤儿预占恢复] 订单号 {} 已完成三阶段收尾", orderNo);
+        } catch (BusinessException e) {
+            handleReserveBusinessFailure(orderNo, e);
+        } catch (Exception e) {
+            handleReserveUnknownFailure(orderNo, e);
         }
     }
 
     /**
-     * 对WMS库存对账恢复的订单进行二次预占
+     * WMS 异常对账恢复：阶段一占坑 → 阶段二无锁 RPC → 阶段三短事务收尾。
      */
-    private void retryReserveForExceptionalOrder(OmsOrder existing) {
-        List<OmsOrderItem> items = orderItemMapper.selectList(
-                new LambdaQueryWrapper<OmsOrderItem>().eq(OmsOrderItem::getOrderNo, existing.getOrderNo()));
-        if (items.isEmpty()) {
-            throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(),
-                    "[WMS对账恢复] 订单号 " + existing.getOrderNo() + " 无明细，无法二次预占");
+    public void retryReserveForExceptionalOrder(String orderNo) {
+        ReserveLockResult lock = orderConsumeTransactionService.phase1LockRetryReserve(orderNo);
+        if (!lock.proceed()) {
+            return;
         }
-        log.info("[WMS对账恢复] 订单号 {} 处于异常态，触发二次预占确认", existing.getOrderNo());
+        log.info("[WMS对账恢复] 订单号 {} 已占坑 WMS_PROCESSING，开始无锁 RPC", orderNo);
         try {
-            // 调用WMS进行库存预占
-            reserveInventory(existing.getWarehouseId(), existing.getOrderNo(), existing.getId(), items);
-            // 阶段三：短事务收尾，恢复订单待支付状态
-            orderConsumeTransactionService.phase3RecoverAfterRetrySuccess(existing.getOrderNo());
-            log.info("[WMS对账恢复] 订单号 {} 二次预占成功，已恢复待支付", existing.getOrderNo());
-        } catch (WmsBusinessException e) {
-            log.warn("[WMS对账恢复] 订单号 {} 二次预占业务失败: {}", existing.getOrderNo(), e.getMessage());
-            throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), "二次预占失败: " + e.getMessage());
-        } catch (WmsTimeoutException | WmsUnknownException e) {
-            // 阶段三：短事务收尾，标记订单为WMS异常态
-            orderConsumeTransactionService.phase3AppendExceptionalRemark(existing.getOrderNo(), e.getMessage());
-            log.error("[WMS对账恢复] 订单号 {} 二次预占仍未知: {}", existing.getOrderNo(), e.getMessage());
+            reserveInventory(lock.warehouseId(), lock.orderNo(), lock.orderId(), lock.items());
+            orderConsumeTransactionService.phase3RecoverAfterRetrySuccess(orderNo);
+            log.info("[WMS对账恢复] 订单号 {} 二次预占成功，已恢复待支付", orderNo);
+        } catch (BusinessException e) {
+            if (isInvokeUnknown(e)) {
+                orderConsumeTransactionService.phase3AppendExceptionalRemark(orderNo, e.getMessage());
+                log.error("[WMS对账恢复] 订单号 {} 二次预占仍未知: {}", orderNo, e.getMessage());
+            } else {
+                log.warn("[WMS对账恢复] 订单号 {} 二次预占业务失败: {}", orderNo, e.getMessage());
+                throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), "二次预占失败: " + e.getMessage());
+            }
         }
     }
 
@@ -217,24 +235,43 @@ public class OrderService {
             // 调用WMS进行库存预占
             reserveInventory(draft.getWarehouseId(), order.getOrderNo(), order.getId(), draft.getItems());
             log.info("[WMS预占成功] 订单号 {} 库存预占完成，保持待支付", order.getOrderNo());
-        } catch (WmsBusinessException e) {
-            // 阶段三：短事务收尾
-            orderConsumeTransactionService.phase3CancelAfterReserveFailure(order.getOrderNo(), e.getMessage());
-            log.warn("[WMS预占业务失败] 订单号 {} 已自动取消: {}", order.getOrderNo(), e.getMessage());
-        } catch (WmsTimeoutException | WmsUnknownException e) {
-            orderConsumeTransactionService.phase3MarkWmsExceptional(order.getOrderNo(), e.getMessage());
-            log.error("[WMS预占未知] 订单号 {} 已进入异常态: {}", order.getOrderNo(), e.getMessage());
+        } catch (BusinessException e) {
+            handleReserveBusinessFailure(order.getOrderNo(), e);
+        } catch (Exception e) {
+            handleReserveUnknownFailure(order.getOrderNo(), e);
         }
     }
 
-    /**
-     * 调用WMS进行库存预占
-     */
+    private void handleReserveBusinessFailure(String orderNo, BusinessException e) {
+        if (isInvokeUnknown(e)) {
+            handleReserveUnknownFailure(orderNo, e);
+            return;
+        }
+        orderConsumeTransactionService.phase3CancelAfterReserveFailure(orderNo, e.getMessage());
+        log.warn("[WMS预占业务失败] 订单号 {} 已自动取消: {}", orderNo, e.getMessage());
+    }
+
+    private void handleReserveUnknownFailure(String orderNo, Exception e) {
+        String message = e.getMessage() != null ? e.getMessage() : "WMS预占结果未知";
+        orderConsumeTransactionService.phase3MarkWmsExceptional(orderNo, message);
+        log.error("[WMS预占未知] 订单号 {} 已进入异常态: {}", orderNo, message);
+    }
+
+    private boolean isInvokeUnknown(BusinessException e) {
+        return e.getCode() == ResultCode.INTERFACE_OUTER_INVOKE_UNKNOWN.getCode();
+    }
+
     private void reserveInventory(Long warehouseId, String orderNo, Long orderId, List<OmsOrderItem> items) {
-        List<WmsClient.ReserveLine> reserveLines = items.stream()
-                .map(i -> new WmsClient.ReserveLine(i.getSkuCode(), i.getQuantity(), i.getId()))
+        List<ReserveLineItem> reserveLines = items.stream()
+                .map(i -> {
+                    ReserveLineItem line = new ReserveLineItem();
+                    line.setSkuCode(i.getSkuCode());
+                    line.setQuantity(i.getQuantity());
+                    line.setOrderItemId(i.getId());
+                    return line;
+                })
                 .collect(Collectors.toList());
-        wmsClient.reserveBatch(warehouseId, orderNo, orderId, reserveLines);
+        inventoryRpcSupport.reserveBatch(warehouseId, orderNo, orderId, reserveLines);
     }
 
     /**
@@ -280,6 +317,20 @@ public class OrderService {
         if (value == null || value.isBlank()) {
             throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), field + " 不能为空");
         }
+    }
+
+    /**
+     * 订单详情（Feign / RPC 强类型契约，供 WMS / AI 等跨服务调用）
+     */
+    public com.flash.common.api.dto.order.OrderDetailResponse getOrderDetail(String orderNo) {
+        OmsOrder order = findByOrderNo(orderNo);
+        Integer statusCode = order.getStatus() != null ? order.getStatus().ordinal() : null;
+        Long totalPrice = order.getTotalAmount() != null ? order.getTotalAmount().longValue() : null;
+        return new com.flash.common.api.dto.order.OrderDetailResponse(
+                order.getOrderNo(),
+                order.getUserId(),
+                statusCode,
+                totalPrice);
     }
 
     public OrderDetailResponse getOrder(String orderNo) {
@@ -346,15 +397,6 @@ public class OrderService {
             throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "订单不存在");
         }
         return order;
-    }
-
-    private MdmSku findSkuByCode(String skuCode) {
-        MdmSku sku = mdmSkuMapper.selectOne(
-                new LambdaQueryWrapper<MdmSku>().eq(MdmSku::getSkuCode, skuCode));
-        if (sku == null) {
-            throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "SKU 不存在: " + skuCode);
-        }
-        return sku;
     }
 
     private BigDecimal nvl(BigDecimal value) {

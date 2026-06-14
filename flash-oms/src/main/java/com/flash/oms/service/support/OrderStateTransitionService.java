@@ -1,8 +1,8 @@
 package com.flash.oms.service.support;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.flash.common.exception.BusinessException;
-import com.flash.common.result.ResultCode;
+import com.flash.common.core.exception.BusinessException;
+import com.flash.common.core.result.ResultCode;
 import com.flash.oms.entity.OmsOrder;
 import com.flash.oms.enums.OrderStatus;
 import com.flash.oms.mapper.OrderMapper;
@@ -58,32 +58,6 @@ public class OrderStateTransitionService {
                     "订单并发冲突，状态未更新，已回滚: event=" + eventCode);
         }
         orderStatusLogService.logTransition(order, from, order.getStatus(), eventCode, remark);
-        return order;
-    }
-
-    /**
-     * 强制从指定状态推进（用于 WMS 异常恢复等特殊场景）。
-     */
-    @Transactional(rollbackFor = Exception.class)
-    public OmsOrder transitionFrom(String orderNo, OrderStatus expectedFrom, OrderStatus target,
-                                   String eventCode, String remark, Consumer<OmsOrder> enricher) {
-        // 首先根据订单号查询订单
-        OmsOrder order = loadOrder(orderNo);
-        if (order.getStatus() != expectedFrom) {
-            throw new BusinessException(ResultCode.ORDER_STATUS_ERROR.getCode(),
-                    "恢复推进状态不匹配: 期望=" + expectedFrom + " 实际=" + order.getStatus());
-        }
-        OrderStatus from = order.getStatus();
-        order.setStatus(target);
-        // 如果有 enricher，则调用 enricher用来更新订单
-        if (enricher != null) {
-            enricher.accept(order);
-        }
-        int updated = orderMapper.updateById(order);
-        if (updated == 0) {
-            throw new BusinessException(ResultCode.DUPLICATE_REQUEST.getCode(), "异常恢复时并发冲突: " + eventCode);
-        }
-        orderStatusLogService.logTransition(order, from, target, eventCode, remark);
         return order;
     }
 

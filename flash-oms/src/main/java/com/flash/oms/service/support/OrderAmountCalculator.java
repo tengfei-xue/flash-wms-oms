@@ -1,8 +1,8 @@
 package com.flash.oms.service.support;
 
-import com.flash.common.entity.MdmSku;
-import com.flash.common.exception.BusinessException;
-import com.flash.common.result.ResultCode;
+import com.flash.common.api.po.mdm.MdmSku;
+import com.flash.common.core.exception.BusinessException;
+import com.flash.common.core.result.ResultCode;
 import com.flash.oms.entity.OmsOrderItem;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -65,14 +65,14 @@ public class OrderAmountCalculator {
                 .map(OmsOrderItem::getLineAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
-        // 计算行金额总和与商品金额总和的尾数差
+        // 行金额逐行 HALF_UP 后与累加和的尾数差，均摊至最后一行
         BigDecimal tailDiff = goodsAmount.subtract(lineSum).setScale(2, RoundingMode.HALF_UP);
         if (tailDiff.compareTo(BigDecimal.ZERO) != 0 && !builtItems.isEmpty()) {
-            // 调整最后一行的行金额以弥补尾数差
             OmsOrderItem last = builtItems.get(builtItems.size() - 1);
             last.setLineAmount(last.getLineAmount().add(tailDiff).setScale(2, RoundingMode.HALF_UP));
             lineSum = lineSum.add(tailDiff).setScale(2, RoundingMode.HALF_UP);
         }
+        goodsAmount = lineSum;
 
         BigDecimal delivery = nvl(deliveryFee).setScale(2, RoundingMode.HALF_UP);
         BigDecimal discount = nvl(discountAmount).setScale(2, RoundingMode.HALF_UP);

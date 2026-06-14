@@ -1,26 +1,32 @@
--- 批量预占可用库存：全成功或全不扣
--- KEYS[1..N] = flash:stock:{warehouseId}:{skuCode}
+-- 批量预占可用库存：全成功或全不扣，基于 orderNo 单据级绝对幂等
+-- KEYS[1] = flash:stock:reserve:done:{orderNo}
+-- KEYS[2..N+1] = flash:stock:{warehouseId}:{skuCode}
 -- ARGV[1..N] = 对应扣减数量（字符串）
+-- 返回值：0=首次成功，1=幂等重入成功，-1=参数非法，-2=库存不足
 
+local idempotentKey = KEYS[1]
+if redis.call('EXISTS', idempotentKey) == 1 then
+    return 1
+end
 
--- 参数校验，KEYS和ARGV的长度必须相等且大于0
-local n = #KEYS
-if n == 0 or n ~= #ARGV then
+local n = #KEYS - 1
+if n <= 0 or n ~= #ARGV then
     return -1
 end
--- 第一遍：校验库存是否充足
+
 for i = 1, n do
-    local stock = tonumber(redis.call('GET', KEYS[i]) or '0')
+    local stock = tonumber(redis.call('GET', KEYS[i + 1]) or '0')
     local qty = tonumber(ARGV[i])
     if qty == nil or qty < 1 then
         return -1
     end
     if stock < qty then
-        return -1
+        return -2
     end
 end
--- 第二遍：全部扣减
+
 for i = 1, n do
-    redis.call('DECRBY', KEYS[i], ARGV[i])
+    redis.call('DECRBY', KEYS[i + 1], ARGV[i])
 end
+redis.call('SET', idempotentKey, '1')
 return 0

@@ -1,5 +1,6 @@
 package com.flash.oms.order.state.impl;
 
+import com.flash.oms.order.context.OrderContext;
 import com.flash.oms.enums.OrderStatus;
 import com.flash.oms.order.state.AbstractOrderState;
 import org.springframework.stereotype.Component;
@@ -13,6 +14,16 @@ public class WmsExceptionalState extends AbstractOrderState {
     @Override
     public OrderStatus status() {
         return OrderStatus.WMS_EXCEPTIONAL;
+    }
+
+    @Override
+    public void recoverWmsReserve(OrderContext context) {
+        context.advanceTo(OrderStatus.PENDING_PAYMENT);
+    }
+
+    @Override
+    public void beginWmsProcessing(OrderContext context) {
+        context.advanceTo(OrderStatus.WMS_PROCESSING);
     }
 }
 

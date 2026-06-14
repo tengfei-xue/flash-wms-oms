@@ -1,6 +1,6 @@
 package com.flash.oms.controller;
 
-import com.flash.common.result.Result;
+import com.flash.common.core.result.Result;
 import com.flash.oms.entity.OmsOrderStatusLog;
 import com.flash.oms.service.OrderStatusLogService;
 import io.swagger.v3.oas.annotations.Operation;

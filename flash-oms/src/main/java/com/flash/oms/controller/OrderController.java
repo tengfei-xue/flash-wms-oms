@@ -1,9 +1,9 @@
 package com.flash.oms.controller;
 
-import com.flash.common.result.Result;
+import com.flash.common.api.dto.order.OrderDetailResponse;
+import com.flash.common.core.result.Result;
 import com.flash.oms.dto.CreateOrderRequest;
 import com.flash.oms.dto.CreateOrderResponse;
-import com.flash.oms.dto.OrderDetailResponse;
 import com.flash.oms.dto.OrderPageResponse;
 import com.flash.oms.service.OrderService;
 import jakarta.validation.Valid;
@@ -41,7 +41,7 @@ public class OrderController {
     @GetMapping("/{orderNo}")
     @Operation(summary = "获取订单", description = "根据订单号获取订单详情")
     public Result<OrderDetailResponse> getOrder(@PathVariable String orderNo) {
-        return Result.success(orderService.getOrder(orderNo));
+        return Result.success(orderService.getOrderDetail(orderNo));
     }
 
     /**

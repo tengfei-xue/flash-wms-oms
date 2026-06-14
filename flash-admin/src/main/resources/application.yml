@@ -1,0 +1,4 @@
+flash:
+  security:
+    enabled: true # 启用安全防护
+

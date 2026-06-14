@@ -3,7 +3,7 @@ package com.flash.oms.entity;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.baomidou.mybatisplus.annotation.Version;
-import com.flash.common.entity.AuditEntity;
+import com.flash.common.core.data.OptimisticLockEntity;
 import com.flash.oms.enums.OrderStatus;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -17,7 +17,11 @@ import java.time.LocalDateTime;
 @Data
 @EqualsAndHashCode(callSuper = true)
 @TableName("oms_order")
-public class OmsOrder extends AuditEntity {
+public class OmsOrder extends OptimisticLockEntity {
+    /**
+     * 主键
+     */
+    private Long id;
 
     /**
      * 内部订单号

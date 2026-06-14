@@ -1,0 +1,58 @@
+package com.flash.auth.server.filter;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.flash.auth.server.service.TokenBlacklistService;
+import com.flash.auth.client.constant.AuthConstants;
+import com.flash.common.core.result.Result;
+import com.flash.common.core.result.ResultCode;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Token 黑名单过滤器：注销后的 JWT 立即失效
+ *
+ * @author 薛腾飞
+ * @since 1.0.0
+ */
+@Component
+@RequiredArgsConstructor
+public class TokenBlacklistFilter extends OncePerRequestFilter {
+
+    private final TokenBlacklistService tokenBlacklistService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        String token = resolveBearerToken(request);
+        if (StringUtils.hasText(token) && tokenBlacklistService.isRevoked(token)) {
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            objectMapper.writeValue(response.getWriter(), Result.error(ResultCode.TOKEN_INVALID));
+            return;
+        }
+        chain.doFilter(request, response);
+    }
+
+    /**
+     * 从请求头中解析出 token
+     */
+    private String resolveBearerToken(HttpServletRequest request) {
+        String authHeader = request.getHeader(AuthConstants.HEADER_AUTHORIZATION);
+        if (authHeader != null && authHeader.startsWith(AuthConstants.BEARER_PREFIX)) {
+            return authHeader.substring(AuthConstants.BEARER_PREFIX.length());
+        }
+        return null;
+    }
+}

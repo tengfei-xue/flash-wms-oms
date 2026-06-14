@@ -2,17 +2,16 @@ package com.flash.wms.service.inventory;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.flash.common.entity.MdmSku;
-import com.flash.common.exception.BusinessException;
-import com.flash.common.result.ResultCode;
-import com.flash.wms.dto.common.PageResult;
+import com.flash.common.api.po.mdm.MdmSku;
+import com.flash.common.core.exception.BusinessException;
+import com.flash.common.core.result.ResultCode;
+import com.flash.common.api.dto.common.PageResult;
 import com.flash.wms.dto.inventory.InventoryCreateRequest;
 import com.flash.wms.dto.inventory.InventoryPageQuery;
 import com.flash.wms.dto.inventory.InventoryUpdateRequest;
 import com.flash.wms.entity.WmsInventory;
 import com.flash.wms.mapper.InventoryMapper;
-import com.flash.wms.service.mdm.MdmSkuService;
-import com.flash.wms.service.mdm.MdmWarehouseService;
+import com.flash.wms.service.support.MdmRpcSupport;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,16 +25,15 @@ import org.springframework.util.StringUtils;
 public class InventoryCrudService {
 
     private final InventoryMapper inventoryMapper;
-    private final MdmWarehouseService mdmWarehouseService;
-    private final MdmSkuService mdmSkuService;
+    private final MdmRpcSupport mdmRpcSupport;
     private final RedisStockService redisStockService;
 
     @Transactional
     public WmsInventory create(InventoryCreateRequest request) {
-        // 校验仓库是否存在
-        mdmWarehouseService.getById(request.getWarehouseId());
-        // 校验SKU是否存在
-        MdmSku sku = mdmSkuService.getByCode(request.getSkuCode());
+        // 校验仓库是否存在（Admin MDM 只读 RPC）
+        mdmRpcSupport.requireWarehouseById(request.getWarehouseId());
+        // 校验SKU是否存在（Admin MDM 只读 RPC）
+        MdmSku sku = mdmRpcSupport.requireSkuByCode(request.getSkuCode());
         // 校验三账平衡
         if (request.getPhysicalQty() != request.getAvailableQty() + request.getLockedQty()) {
             throw new BusinessException(ResultCode.INVENTORY_BALANCE_ERROR.getCode(), "三账必须满足 physical=available+locked");
@@ -74,15 +72,6 @@ public class InventoryCrudService {
         return inventory;
     }
 
-    public void delete(Long id) {
-        // 校验该库存是否存在
-        WmsInventory inventory = getById(id);
-        if (inventory.getPhysicalQty() != 0 || inventory.getLockedQty() != 0 || inventory.getAvailableQty() != 0) {
-            throw new BusinessException(ResultCode.DATA_IN_USE.getCode(), "库存不为零，无法删除");
-        }
-        inventoryMapper.deleteById(id);
-    }
-
     public WmsInventory getById(Long id) {
         // 校验该库存是否存在
         WmsInventory inventory = inventoryMapper.selectById(id);
@@ -118,5 +107,27 @@ public class InventoryCrudService {
         Page<WmsInventory> page = inventoryMapper.selectPage(
                 new Page<>(query.resolvedPageNum(), query.resolvedPageSize()), wrapper);
         return PageResult.from(page);
+    }
+
+    /**
+     * 是否存在未删除且可用库存大于 0 的 wms_inventory 记录（Admin 级联删除校验）
+     */
+    public boolean hasAvailableStockBySkuId(Long skuId) {
+        Long count = inventoryMapper.selectCount(
+                new LambdaQueryWrapper<WmsInventory>()
+                        .eq(WmsInventory::getSkuId, skuId)
+                        .gt(WmsInventory::getAvailableQty, 0));
+        return count != null && count > 0;
+    }
+
+    /**
+     * 指定仓库是否存在可用库存大于 0 的记录（Admin 删除仓库前级联校验）
+     */
+    public boolean hasAvailableStockByWarehouseId(Long warehouseId) {
+        Long count = inventoryMapper.selectCount(
+                new LambdaQueryWrapper<WmsInventory>()
+                        .eq(WmsInventory::getWarehouseId, warehouseId)
+                        .gt(WmsInventory::getAvailableQty, 0));
+        return count != null && count > 0;
     }
 }

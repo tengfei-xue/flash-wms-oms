@@ -2,7 +2,7 @@ package com.flash.wms.entity;
 
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.baomidou.mybatisplus.annotation.Version;
-import com.flash.common.entity.LogicDeleteEntity;
+import com.flash.common.core.data.TimeAuditEntity;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -14,7 +14,11 @@ import java.time.LocalDateTime;
 @Data
 @EqualsAndHashCode(callSuper = true)
 @TableName("wms_inventory")
-public class WmsInventory extends LogicDeleteEntity {
+public class WmsInventory extends TimeAuditEntity {
+    /**
+     * 主键
+     */
+    private Long id;
 
     /**
      * 仓库ID

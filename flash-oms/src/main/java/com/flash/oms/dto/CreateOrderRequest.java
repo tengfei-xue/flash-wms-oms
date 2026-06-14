@@ -17,6 +17,12 @@ import java.util.List;
 @Data
 public class CreateOrderRequest {
 
+    /**
+     * 全局唯一订单幂等键：客户端生成，用于防连击、防重复提交与答复幂等
+     */
+    @NotBlank(message = "idempotentKey 不能为空")
+    private String idempotentKey;
+
     @NotNull(message = "userId 不能为空")
     private Long userId;
 

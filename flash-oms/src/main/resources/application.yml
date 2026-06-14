@@ -1,29 +1,12 @@
-server:
-  port: 8082
-
+# OMS 私有配置（基础设施见 Nacos：datasource.yaml / common.yaml）
 spring:
-  application:
-    name: flash-oms
-  datasource:
-    driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://10.104.0.111:3306/flash_wms_oms?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
-    username: root
-    password: 132465wbs
   rabbitmq:
     host: 10.104.0.111
     port: 5672
     username: enge
     password: Xtf258369..
 
-mybatis-plus:
-  configuration:
-    map-underscore-to-camel-case: true
-  global-config:
-    db-config:
-      logic-delete-field: deleted
-      logic-delete-value: 1
-      logic-not-delete-value: 0
-
 flash:
-  wms:
-    base-url: http://localhost:8083
+  security:
+    enabled: true # 启用 JWT 防护
+

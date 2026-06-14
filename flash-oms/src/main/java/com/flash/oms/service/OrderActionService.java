@@ -1,12 +1,10 @@
 package com.flash.oms.service;
 
+
+
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.flash.common.exception.BusinessException;
-import com.flash.common.result.ResultCode;
-import com.flash.oms.client.WmsClient;
-import com.flash.oms.client.WmsBusinessException;
-import com.flash.oms.client.WmsTimeoutException;
-import com.flash.oms.client.WmsUnknownException;
+import com.flash.common.core.exception.BusinessException;
+import com.flash.common.core.result.ResultCode;
 import com.flash.oms.dto.CancelOrderRequest;
 import com.flash.oms.dto.DeliverOrderRequest;
 import com.flash.oms.entity.OmsOrder;
@@ -14,6 +12,8 @@ import com.flash.oms.entity.OmsOrderDelivery;
 import com.flash.oms.enums.OrderStatus;
 import com.flash.oms.mapper.OrderDeliveryMapper;
 import com.flash.oms.mapper.OrderMapper;
+import com.flash.oms.service.support.DeliverLockResult;
+import com.flash.oms.service.support.InventoryRpcSupport;
 import com.flash.oms.service.support.OrderConsumeTransactionService;
 import com.flash.oms.service.support.OrderExceptionalGuard;
 import com.flash.oms.service.support.OrderStateTransitionService;
@@ -25,21 +25,20 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-/**
- * 订单动作服务：异常态显式拦截；状态推进与日志同事务；WMS RPC 在事务外执行。
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class OrderActionService {
-
     private final OrderMapper orderMapper;
     private final OrderDeliveryMapper orderDeliveryMapper;
     private final OrderStateTransitionService orderStateTransitionService;
     private final OrderConsumeTransactionService orderConsumeTransactionService;
-    private final WmsClient wmsClient;
+    private final InventoryRpcSupport inventoryRpcSupport;
     private final WmsReleaseRetryHelper wmsReleaseRetryHelper;
 
+    /**
+     * 支付：支持幂等；pay 超时进入支付异常态而非简单抛错。
+     */
     public OmsOrder pay(String orderNo) {
         OmsOrder current = findByOrderNo(orderNo);
         OrderExceptionalGuard.rejectRegularAction(current, "pay");
@@ -58,6 +57,9 @@ public class OrderActionService {
         return order;
     }
 
+    /**
+     * 分配仓库：支持幂等；allocate 超时进入分配异常态而非简单抛错。
+     */
     public OmsOrder allocate(String orderNo) {
         OmsOrder current = findByOrderNo(orderNo);
         OrderExceptionalGuard.rejectRegularAction(current, "allocate");
@@ -70,6 +72,9 @@ public class OrderActionService {
         return order;
     }
 
+    /**
+     * 拣货：支持幂等；pick 超时进入拣货异常态而非简单抛错。
+     */
     public OmsOrder pick(String orderNo) {
         OmsOrder current = findByOrderNo(orderNo);
         OrderExceptionalGuard.rejectRegularAction(current, "pick");
@@ -82,6 +87,9 @@ public class OrderActionService {
         return order;
     }
 
+    /**
+     * 打包：支持幂等；pack 超时进入打包异常态而非简单抛错。
+     */
     public OmsOrder pack(String orderNo) {
         OmsOrder current = findByOrderNo(orderNo);
         OrderExceptionalGuard.rejectRegularAction(current, "pack");
@@ -95,77 +103,70 @@ public class OrderActionService {
     }
 
     /**
-     * 配送出库：支持 DELIVER_EXCEPTIONAL 幂等重试；confirm 超时进入出库异常态而非简单抛错。
+     * 配送出库：阶段一占坑 → 阶段二无锁 confirm RPC → 阶段三短事务收尾。
      */
     public OmsOrder deliver(String orderNo, DeliverOrderRequest request) {
-        OmsOrder order = findByOrderNo(orderNo);
-        if (order.getStatus() == OrderStatus.DELIVERING) {
-            return order;
+        DeliverLockResult lock = orderConsumeTransactionService.phase1LockDeliver(orderNo);
+        if (lock.outcome() == DeliverLockResult.DeliverLockOutcome.ALREADY_DELIVERING) {
+            return lock.order();
         }
-        if (order.getStatus() == OrderStatus.DELIVER_EXCEPTIONAL) {
-            return retryConfirmAndDeliver(orderNo, request);
+        if (lock.outcome() == DeliverLockResult.DeliverLockOutcome.SKIP) {
+            return findByOrderNo(orderNo);
         }
 
-        OrderExceptionalGuard.rejectRegularAction(order, "deliver");
-
-        if (order.getStatus() == OrderStatus.PACKED) {
-            orderStateTransitionService.transition(orderNo, OrderStatus.PACKED,
-                    ctx -> ctx.waitRider(), "WAIT_RIDER", "[履约推进] 订单号 " + orderNo + " 等待骑手接单", null);
+        OmsOrder order = lock.order();
+        if (lock.fromPacked()) {
             updateDeliveryTrack(orderNo, "[履约推进] 已通知骑手，等待取餐");
         }
 
-        order = findByOrderNo(orderNo);
-        if (order.getStatus() != OrderStatus.WAITING_RIDER) {
-            throw new BusinessException(ResultCode.ORDER_STATUS_ERROR.getCode(),
-                    "当前状态不允许出库配送: " + order.getStatus());
+        String wmsRemark = resolveDeliverRemark(request, orderNo, lock.exceptionalRetry());
+        try {
+            inventoryRpcSupport.confirm(order.getOrderNo(), order.getWarehouseId(), wmsRemark);
+        } catch (BusinessException e) {
+            return handleDeliverConfirmFailure(orderNo, lock.exceptionalRetry(), e);
         }
 
-        String wmsRemark = request != null && request.getRemark() != null ? request.getRemark() : "DELIVERING 配送出库";
-        try {
-            wmsClient.confirm(order.getOrderNo(), order.getWarehouseId(), wmsRemark);
-        } catch (WmsBusinessException e) {
-            throw new BusinessException(ResultCode.BAD_REQUEST.getCode(),
-                    "[WMS确认失败] 订单号 " + orderNo + ": " + e.getMessage());
-        } catch (WmsTimeoutException | WmsUnknownException e) {
+        String eventCode = lock.exceptionalRetry() ? "DELIVER_CONFIRM_RETRY_OK" : "DELIVER";
+        String remark = lock.exceptionalRetry()
+                ? "[WMS出库对账恢复] 订单号 " + orderNo + " 幂等 confirm 成功，恢复配送中"
+                : "[配送出库] 订单号 " + orderNo + " WMS 已实扣，进入配送中";
+        OmsOrder delivered = orderConsumeTransactionService.phase3CompleteDeliverSuccess(orderNo, eventCode, remark);
+        updateDeliveryStatus(orderNo, "DELIVERING", lock.exceptionalRetry()
+                ? "[履约推进] 出库对账恢复成功，配送中"
+                : "[履约推进] 骑手已接单，配送中");
+        if (lock.exceptionalRetry()) {
+            log.info("[WMS出库对账恢复] 订单号 {} 已恢复 DELIVERING", orderNo);
+        }
+        return delivered;
+    }
+
+    private OmsOrder handleDeliverConfirmFailure(String orderNo, boolean exceptionalRetry, BusinessException e) {
+        if (isInvokeUnknown(e)) {
             orderConsumeTransactionService.phase3MarkDeliverExceptional(orderNo, e.getMessage());
-            log.error("[WMS出库确认未知] 订单号 {} 已进入出库异常态，请重试 deliver: {}", orderNo, e.getMessage());
+            if (exceptionalRetry) {
+                log.error("[WMS出库对账恢复] 订单号 {} confirm 仍未知: {}", orderNo, e.getMessage());
+            } else {
+                log.error("[WMS出库确认未知] 订单号 {} 已进入出库异常态，请重试 deliver: {}", orderNo, e.getMessage());
+            }
             return findByOrderNo(orderNo);
         }
+        throw new BusinessException(ResultCode.BAD_REQUEST.getCode(),
+                (exceptionalRetry ? "[WMS出库二次确认失败] " : "[WMS确认失败] ")
+                        + "订单号 " + orderNo + ": " + e.getMessage());
+    }
 
-        order = orderStateTransitionService.transition(orderNo, OrderStatus.WAITING_RIDER,
-                ctx -> ctx.deliver(), "DELIVER", "[配送出库] 订单号 " + orderNo + " WMS 已实扣，进入配送中", null);
-        updateDeliveryStatus(orderNo, "DELIVERING", "[履约推进] 骑手已接单，配送中");
-        return order;
+    private String resolveDeliverRemark(DeliverOrderRequest request, String orderNo, boolean exceptionalRetry) {
+        if (request != null && request.getRemark() != null) {
+            return request.getRemark();
+        }
+        return exceptionalRetry
+                ? "[WMS出库对账] 订单号 " + orderNo + " 触发二次 confirm"
+                : "DELIVERING 配送出库";
     }
 
     /**
-     * 出库异常态专用治愈：幂等 confirm → 推进 DELIVERING。
+     * 签收：支持幂等；sign 超时进入签收异常态而非简单抛错。
      */
-    private OmsOrder retryConfirmAndDeliver(String orderNo, DeliverOrderRequest request) {
-        OmsOrder order = findByOrderNo(orderNo);
-        if (order.getStatus() != OrderStatus.DELIVER_EXCEPTIONAL) {
-            throw new BusinessException(ResultCode.ORDER_STATUS_ERROR.getCode(),
-                    "非出库异常态，禁止走重试链路: " + order.getStatus());
-        }
-        String wmsRemark = request != null && request.getRemark() != null
-                ? request.getRemark() : "[WMS出库对账] 订单号 " + orderNo + " 触发二次 confirm";
-        log.info("[WMS出库对账恢复] 订单号 {} 处于出库异常态，触发幂等 confirm", orderNo);
-        try {
-            wmsClient.confirm(order.getOrderNo(), order.getWarehouseId(), wmsRemark);
-        } catch (WmsBusinessException e) {
-            throw new BusinessException(ResultCode.BAD_REQUEST.getCode(),
-                    "[WMS出库二次确认失败] 订单号 " + orderNo + ": " + e.getMessage());
-        } catch (WmsTimeoutException | WmsUnknownException e) {
-            orderConsumeTransactionService.phase3AppendDeliverExceptionalRemark(orderNo, e.getMessage());
-            log.error("[WMS出库对账恢复] 订单号 {} confirm 仍未知: {}", orderNo, e.getMessage());
-            return findByOrderNo(orderNo);
-        }
-        orderConsumeTransactionService.phase3RecoverDeliverAfterConfirmSuccess(orderNo);
-        updateDeliveryStatus(orderNo, "DELIVERING", "[履约推进] 出库对账恢复成功，配送中");
-        log.info("[WMS出库对账恢复] 订单号 {} 已恢复 DELIVERING", orderNo);
-        return findByOrderNo(orderNo);
-    }
-
     public OmsOrder sign(String orderNo) {
         OmsOrder current = findByOrderNo(orderNo);
         OrderExceptionalGuard.rejectRegularAction(current, "sign");
@@ -178,6 +179,9 @@ public class OrderActionService {
         return order;
     }
 
+    /**
+     * 取消：支持幂等；cancel 超时进入取消异常态而非简单抛错。
+     */
     public OmsOrder cancel(String orderNo, CancelOrderRequest request) {
         OmsOrder current = findByOrderNo(orderNo);
         OrderExceptionalGuard.rejectRegularAction(current, "cancel");
@@ -185,18 +189,27 @@ public class OrderActionService {
             wmsReleaseRetryHelper.releaseWithRetry(orderNo, current.getCancelReason());
             return current;
         }
-
         String reason = request != null && request.getReason() != null ? request.getReason() : "用户取消";
         OrderStatus fromStatus = current.getStatus();
         OmsOrder order = orderStateTransitionService.transition(orderNo, null,
                 ctx -> ctx.cancel(), "CANCEL", "[订单取消] 订单号 " + orderNo + " 原因: " + reason, o -> o.setCancelReason(reason));
-
         wmsReleaseRetryHelper.releaseWithRetry(orderNo, reason);
         updateDeliveryTrack(orderNo, "[履约终止] 订单已取消：" + reason);
         log.info("[订单取消] 订单号 {} 本地已取消(自{}), WMS释放已确认", orderNo, fromStatus);
         return order;
+
     }
 
+    /**
+     * 判断是否为未知调用异常
+     */
+    private boolean isInvokeUnknown(BusinessException e) {
+        return e.getCode() == ResultCode.INTERFACE_OUTER_INVOKE_UNKNOWN.getCode();
+    }
+
+    /**
+     * 更新配送轨迹
+     */
     private void updateDeliveryTrack(String orderNo, String trackMsg) {
         OmsOrderDelivery delivery = orderDeliveryMapper.selectOne(
                 new LambdaQueryWrapper<OmsOrderDelivery>().eq(OmsOrderDelivery::getOrderNo, orderNo));
@@ -210,6 +223,9 @@ public class OrderActionService {
         }
     }
 
+    /**
+     * 更新配送信息
+     */
     private void updateDeliveryStatus(String orderNo, String deliveryStatus, String trackMsg) {
         OmsOrderDelivery delivery = orderDeliveryMapper.selectOne(
                 new LambdaQueryWrapper<OmsOrderDelivery>().eq(OmsOrderDelivery::getOrderNo, orderNo));
@@ -224,6 +240,9 @@ public class OrderActionService {
         }
     }
 
+    /**
+     * 根据订单号查询订单
+     */
     private OmsOrder findByOrderNo(String orderNo) {
         OmsOrder order = orderMapper.selectOne(
                 new LambdaQueryWrapper<OmsOrder>().eq(OmsOrder::getOrderNo, orderNo));
@@ -233,7 +252,12 @@ public class OrderActionService {
         return order;
     }
 
+    /**
+     * 如果值为空则返回0
+     */
     private BigDecimal nvl(BigDecimal value) {
         return value == null ? BigDecimal.ZERO : value;
     }
 }
+
+

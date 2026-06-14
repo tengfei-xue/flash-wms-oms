@@ -25,4 +25,14 @@ public class PendingPaymentState extends AbstractOrderState {
     public void cancel(OrderContext context) {
         context.advanceTo(OrderStatus.CANCELLED);
     }
+
+    @Override
+    public void markWmsExceptional(OrderContext context) {
+        context.advanceTo(OrderStatus.WMS_EXCEPTIONAL);
+    }
+
+    @Override
+    public void beginWmsProcessing(OrderContext context) {
+        context.advanceTo(OrderStatus.WMS_PROCESSING);
+    }
 }

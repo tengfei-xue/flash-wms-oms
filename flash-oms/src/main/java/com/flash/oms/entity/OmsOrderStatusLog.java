@@ -5,8 +5,10 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.flash.common.core.data.TimeAuditEntity;
 import com.flash.oms.enums.OrderStatus;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
@@ -14,9 +16,10 @@ import java.time.LocalDateTime;
 /**
  * 订单状态流转日志表 {@code oms_order_status_log}
  */
+@EqualsAndHashCode(callSuper = true)
 @Data
 @TableName("oms_order_status_log")
-public class OmsOrderStatusLog implements Serializable {
+public class OmsOrderStatusLog extends TimeAuditEntity {
 
     /**
      * 主键

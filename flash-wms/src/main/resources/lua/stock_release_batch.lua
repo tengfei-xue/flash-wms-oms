@@ -1,19 +1,25 @@
--- 批量回滚可用库存（释放预占时补偿 Redis）
--- KEYS[1..N] = stockKey
+-- 批量回加可用库存（订单释放预占）：基于 orderNo 单据级绝对幂等
+-- KEYS[1] = flash:stock:release:done:{orderNo}
+-- KEYS[2..N+1] = flash:stock:{warehouseId}:{skuCode}
 -- ARGV[1..N] = 回加数量
+-- 返回值：0=首次成功，1=幂等重入成功，-1=参数非法
 
--- 检查KEYS和ARGV数量是否匹配
-local n = #KEYS
-if n == 0 or n ~= #ARGV then
+local idempotentKey = KEYS[1]
+if redis.call('EXISTS', idempotentKey) == 1 then
+    return 1
+end
+
+local n = #KEYS - 1
+if n <= 0 or n ~= #ARGV then
     return -1
 end
 
--- 数量合法性校验 + 批量回加
 for i = 1, n do
     local qty = tonumber(ARGV[i])
     if qty == nil or qty < 1 then
         return -1
     end
-    redis.call('INCRBY', KEYS[i], qty)
+    redis.call('INCRBY', KEYS[i + 1], qty)
 end
+redis.call('SET', idempotentKey, '1')
 return 0

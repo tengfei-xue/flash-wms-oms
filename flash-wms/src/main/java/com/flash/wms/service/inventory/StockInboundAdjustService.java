@@ -1,13 +1,12 @@
 package com.flash.wms.service.inventory;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.flash.common.exception.BusinessException;
-import com.flash.common.result.ResultCode;
-import com.flash.wms.dto.inventory.StockAdjustRequest;
-import com.flash.wms.dto.inventory.StockInboundRequest;
+import com.flash.common.core.exception.BusinessException;
+import com.flash.common.core.result.ResultCode;
+import com.flash.common.api.dto.inventory.StockAdjustRequest;
+import com.flash.common.api.dto.inventory.StockInboundRequest;
 import com.flash.wms.entity.WmsInventory;
 import com.flash.wms.mapper.InventoryMapper;
-import com.flash.wms.service.InventoryFlowService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

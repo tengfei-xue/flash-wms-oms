@@ -1,0 +1,2 @@
+com.flash.auth.client.config.JwtAutoConfiguration
+com.flash.auth.client.config.InternalRpcAutoConfiguration

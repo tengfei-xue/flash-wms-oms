@@ -1,7 +1,7 @@
 package com.flash.oms.entity;
 
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.flash.common.entity.LogicDeleteEntity;
+import com.flash.common.core.data.TimeAuditEntity;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -13,7 +13,7 @@ import java.math.BigDecimal;
 @Data
 @EqualsAndHashCode(callSuper = true)
 @TableName("oms_order_delivery")
-public class OmsOrderDelivery extends LogicDeleteEntity {
+public class OmsOrderDelivery extends TimeAuditEntity {
 
     /**
      * 订单头ID

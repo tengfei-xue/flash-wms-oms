@@ -1,0 +1,80 @@
+name: flash-backend
+
+# 核心高能锚点：抽取全网公共微服务行为
+x-flash-common: &flash-common # 定义一个名为flash-common的锚点
+  image: flash-service:1.0  # 使用flash-service:1.0镜像
+  build:
+    context: .. # 使用当前目录下的Dockerfile文件
+    dockerfile: docker/Dockerfile # 使用docker/Dockerfile文件
+  env_file:
+    - common.env # 使用common.env文件
+  restart: unless-stopped # 如果容器退出，则自动重启
+  healthcheck:
+    test: ["CMD-SHELL", "ps -ef | grep '[j]ava' >/dev/null || exit 1"] # 检查Java进程是否存在
+    interval: 30s # 检查间隔时间
+    timeout: 10s # 检查超时时间
+    retries: 3 # 检查重试次数
+    start_period: 60s # 启动检查时间
+  networks: 
+    flash-network: 
+
+services:
+  flash-gateway:
+    <<: *flash-common
+    container_name: flash-gateway # 容器名称
+    ports:
+      - "8080:8080" # 端口映射
+    volumes:
+      - ../jar/flash-gateway.jar:/flash/app.jar:ro # 挂载jar包
+      - ../logs/flash-gateway:/logs # 挂载日志
+    networks:
+      flash-network:
+        ipv4_address: 172.50.0.7 # 容器在flash-network网络中的IP地址
+
+  flash-auth-server:
+    <<: *flash-common
+    container_name: flash-auth-server
+    volumes:
+      - ../jar/flash-auth-server.jar:/flash/app.jar:ro
+      - ../logs/flash-auth-server:/logs
+    networks:
+      flash-network:
+        ipv4_address: 172.50.0.2
+
+  flash-oms:
+    <<: *flash-common
+    container_name: flash-oms
+    volumes:
+      - ../jar/flash-oms.jar:/flash/app.jar:ro
+      - ../logs/flash-oms:/logs
+    networks:
+      flash-network:
+        ipv4_address: 172.50.0.3
+
+  flash-wms:
+    <<: *flash-common
+    container_name: flash-wms
+    volumes:
+      - ../jar/flash-wms.jar:/flash/app.jar:ro
+      - ../logs/flash-wms:/logs
+    networks:
+      flash-network:
+        ipv4_address: 172.50.0.4
+
+  flash-admin:
+    <<: *flash-common
+    container_name: flash-admin
+    volumes:
+      - ../jar/flash-admin.jar:/flash/app.jar:ro
+      - ../logs/flash-admin:/logs
+    networks:
+      flash-network:
+        ipv4_address: 172.50.0.5
+
+# 划分独立私有桥接网段
+networks:
+  flash-network:
+    driver: bridge # bridge模式下，容器可以互相通信，而且不会影响宿主机网络。
+    ipam: 
+      config: 
+        - subnet: 172.50.0.0/16 # 子网掩码为16位，表示172.50.0.0到172.50.255.255的IP地址。

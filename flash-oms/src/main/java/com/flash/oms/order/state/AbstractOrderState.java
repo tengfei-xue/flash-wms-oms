@@ -1,7 +1,7 @@
 package com.flash.oms.order.state;
 
-import com.flash.common.exception.BusinessException;
-import com.flash.common.result.ResultCode;
+import com.flash.common.core.exception.BusinessException;
+import com.flash.common.core.result.ResultCode;
 import com.flash.oms.enums.OrderStatus;
 import com.flash.oms.order.context.OrderContext;
 
@@ -80,5 +80,51 @@ public abstract class AbstractOrderState implements OrderState {
     @Override
     public void cancel(OrderContext context) {
         reject("cancel");
+    }
+
+    /**
+     * WMS 预占结果未知，进入 WMS 异常态
+     */
+    @Override
+    public void markWmsExceptional(OrderContext context) {
+        reject("markWmsExceptional");
+    }
+
+    /**
+     * WMS 二次预占成功，恢复待支付
+     */
+    @Override
+    public void recoverWmsReserve(OrderContext context) {
+        reject("recoverWmsReserve");
+    }
+
+    @Override
+    public void beginWmsProcessing(OrderContext context) {
+        reject("beginWmsProcessing");
+    }
+
+    @Override
+    public void completeOrphanReserve(OrderContext context) {
+        reject("completeOrphanReserve");
+    }
+
+    @Override
+    public void markDeliverExceptional(OrderContext context) {
+        reject("markDeliverExceptional");
+    }
+
+    @Override
+    public void beginDeliverProcessing(OrderContext context) {
+        reject("beginDeliverProcessing");
+    }
+
+    @Override
+    public void completeDeliver(OrderContext context) {
+        reject("completeDeliver");
+    }
+
+    @Override
+    public void recoverDeliverConfirm(OrderContext context) {
+        reject("recoverDeliverConfirm");
     }
 }

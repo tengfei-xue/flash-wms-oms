@@ -12,6 +12,9 @@ import org.springframework.data.redis.core.script.RedisScript;
 @Configuration
 public class RedisScriptConfig {
 
+  /**
+   * 库存批量预留 Lua 脚本
+   */
   @Bean
   public RedisScript<Long> stockReserveBatchScript() {
     DefaultRedisScript<Long> script = new DefaultRedisScript<>();
@@ -20,10 +23,24 @@ public class RedisScriptConfig {
     return script;
   }
 
+  /**
+   * 库存批量释放 Lua 脚本
+   */
   @Bean
   public RedisScript<Long> stockReleaseBatchScript() {
     DefaultRedisScript<Long> script = new DefaultRedisScript<>();
     script.setLocation(new ClassPathResource("lua/stock_release_batch.lua"));
+    script.setResultType(Long.class);
+    return script;
+  }
+
+  /**
+   * 库存批量补偿 Lua 脚本
+   */
+  @Bean
+  public RedisScript<Long> stockCompensateBatchScript() {
+    DefaultRedisScript<Long> script = new DefaultRedisScript<>();
+    script.setLocation(new ClassPathResource("lua/stock_compensate_batch.lua"));
     script.setResultType(Long.class);
     return script;
   }

@@ -22,4 +22,14 @@ public class WaitingRiderState extends AbstractOrderState {
     public void cancel(OrderContext context) {
         context.advanceTo(OrderStatus.CANCELLED);
     }
+
+    @Override
+    public void markDeliverExceptional(OrderContext context) {
+        context.advanceTo(OrderStatus.DELIVER_EXCEPTIONAL);
+    }
+
+    @Override
+    public void beginDeliverProcessing(OrderContext context) {
+        context.advanceTo(OrderStatus.DELIVER_PROCESSING);
+    }
 }

@@ -1,6 +1,6 @@
 package com.flash.oms.controller;
 
-import com.flash.common.result.Result;
+import com.flash.common.core.result.Result;
 import com.flash.oms.dto.CancelOrderRequest;
 import com.flash.oms.dto.DeliverOrderRequest;
 import com.flash.oms.dto.OrderDetailResponse;

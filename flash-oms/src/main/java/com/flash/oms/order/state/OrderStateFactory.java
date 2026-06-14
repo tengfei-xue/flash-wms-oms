@@ -1,7 +1,7 @@
 package com.flash.oms.order.state;
 
-import com.flash.common.exception.BusinessException;
-import com.flash.common.result.ResultCode;
+import com.flash.common.core.exception.BusinessException;
+import com.flash.common.core.result.ResultCode;
 import com.flash.oms.enums.OrderStatus;
 import com.flash.oms.order.state.impl.AllocatingState;
 import com.flash.oms.order.state.impl.CancelledState;
@@ -13,7 +13,9 @@ import com.flash.oms.order.state.impl.PickingState;
 import com.flash.oms.order.state.impl.SignedState;
 import com.flash.oms.order.state.impl.WaitingRiderState;
 import com.flash.oms.order.state.impl.DeliverExceptionalState;
+import com.flash.oms.order.state.impl.DeliverProcessingState;
 import com.flash.oms.order.state.impl.WmsExceptionalState;
+import com.flash.oms.order.state.impl.WmsProcessingState;
 import org.springframework.stereotype.Component;
 
 import java.util.EnumMap;
@@ -43,7 +45,9 @@ public class OrderStateFactory {
             DeliveringState deliveringState,
             SignedState signedState,
             CancelledState cancelledState,
+            WmsProcessingState wmsProcessingState,
             WmsExceptionalState wmsExceptionalState,
+            DeliverProcessingState deliverProcessingState,
             DeliverExceptionalState deliverExceptionalState) {
         STATE_MAP.put(OrderStatus.PENDING_PAYMENT, pendingPaymentState);
         STATE_MAP.put(OrderStatus.PAID, paidState);
@@ -54,7 +58,9 @@ public class OrderStateFactory {
         STATE_MAP.put(OrderStatus.DELIVERING, deliveringState);
         STATE_MAP.put(OrderStatus.SIGNED, signedState);
         STATE_MAP.put(OrderStatus.CANCELLED, cancelledState);
+        STATE_MAP.put(OrderStatus.WMS_PROCESSING, wmsProcessingState);
         STATE_MAP.put(OrderStatus.WMS_EXCEPTIONAL, wmsExceptionalState);
+        STATE_MAP.put(OrderStatus.DELIVER_PROCESSING, deliverProcessingState);
         STATE_MAP.put(OrderStatus.DELIVER_EXCEPTIONAL, deliverExceptionalState);
     }
 

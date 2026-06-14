@@ -32,15 +32,10 @@ public class InventorySnapshotService {
     private final InventorySnapshotMapper inventorySnapshotMapper;
     private final InventoryFlowMapper inventoryFlowMapper;
 
-    /**
-     * 手动生成日终库存快照
-     */
     @Transactional
     public void generateDailySnapshot(LocalDate snapshotDate) {
-        // 获取所有库存记录
         List<WmsInventory> inventories = inventoryMapper.selectList(new LambdaQueryWrapper<>());
         for (WmsInventory inv : inventories) {
-            // 计算日销量（snapshotDate当日物理库存总和）
             int dailySales = sumOutboundQty(inv.getWarehouseId(), inv.getSkuId(), snapshotDate);
             WmsInventorySnapshot snapshot = new WmsInventorySnapshot();
             snapshot.setSnapshotDate(snapshotDate);
@@ -52,7 +47,6 @@ public class InventorySnapshotService {
             snapshot.setLockedQty(inv.getLockedQty());
             snapshot.setDailySalesQty(dailySales);
             snapshot.setDailyOutQty(dailySales);
-            // 计算周转天数（可用库存除以日销量）
             if (dailySales > 0) {
                 snapshot.setTurnoverDays(
                         BigDecimal.valueOf(inv.getAvailableQty())
@@ -73,9 +67,7 @@ public class InventorySnapshotService {
         log.info("日终库存快照完成: date={}, count={}", snapshotDate, inventories.size());
     }
 
-    /**
-     * 读取最近快照中的日销量，无则返回 0
-     */
+    /** 读取最近快照中的日销量，无则返回 0 */
     public double loadDailySalesVelocity(Long warehouseId, Long skuId) {
         WmsInventorySnapshot snapshot = inventorySnapshotMapper.selectOne(
                 new LambdaQueryWrapper<WmsInventorySnapshot>()
@@ -89,9 +81,6 @@ public class InventorySnapshotService {
         return 0;
     }
 
-    /**
-     * 根据仓库、SKU和日期查询出库数量总和
-     */
     private int sumOutboundQty(Long warehouseId, Long skuId, LocalDate date) {
         LocalDateTime start = date.atStartOfDay();
         LocalDateTime end = date.atTime(LocalTime.MAX);
