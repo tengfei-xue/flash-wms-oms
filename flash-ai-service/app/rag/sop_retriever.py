@@ -1,37 +1,48 @@
-"""SOP 检索 """
-SOP_DOCUMENTS = [
-    {
-        "id": "sop_weather_delay",
-        "title": "天气原因配送延迟",
-        "content": (
-            "向用户说明因极端天气骑手安全优先，订单仍在配送中；"
-            "可提供预计延迟时长，必要时补偿优惠券；避免承诺无法兑现的具体到达时间。"
-        ),
-    },
-    {
-        "id": "sop_warehouse_overflow",
-        "title": "前置仓爆仓拣货延迟",
-        "content": (
-            "向用户说明高峰期订单量激增，拣货排队中；"
-            "建议客服主动告知当前排队序号或预计出库时间，并记录催单工单。"
-        ),
-    },
-    {
-        "id": "sop_rider_shortage",
-        "title": "骑手运力不足",
-        "content": (
-            "说明正在加派骑手，包裹已出库；"
-            "可提供安抚话术并发送催配送邮件模板给站点负责人。"
-        ),
-    },
-]
+from typing import Any
 
 
-def retrieve_sop(query: str, top_k: int = 2) -> list[dict]:
+""" SOP 检索器，负责根据客户投诉内容检索相关的SOP文档 """
+
+
+def retrieve_sop(query: str, documents: list[dict[str, Any]], top_k: int = 2) -> list[dict[str, Any]]:
+    """
+    v1 关键词检索：按标签/标题/正文命中数打分。
+    无命中时返回空列表，禁止硬塞无关 SOP（合规底线）。
+    """
+    if not documents:
+        return []
+
+    # 将用户投诉内容转换为小写
     query_lower = query.lower()
-    scored = []
-    for doc in SOP_DOCUMENTS:
-        score = sum(1 for token in ["天气", "爆仓", "骑手", "延迟"] if token in query_lower or token in doc["title"])
+    # 初始化一个空列表，用于存储SOP文档得分
+    scored: list[tuple[int, dict[str, Any]]] = []
+
+    for doc in documents:
+        score = 0
+        title = doc.get("title", "")
+        tags = doc.get("tags", [])
+        content = doc.get("content", "")
+
+        # 查询词与文档标签/标题直接匹配（主信号）
+        for tag in tags:
+            if tag and (tag in query or tag in query_lower):
+                score += 3
+        if title and any(part and part in query for part in title.replace("/", " ").split() if len(part) >= 2):
+            score += 2
+        # 标签词出现在查询中
+        for tag in tags:
+            if tag and tag in content and tag in query:
+                score += 1
+
+        # 常见场景词：仅当「查询与文档标题/标签同时命中」才加分，避免误伤
+        scenario_tokens = ["天气", "延迟", "配送", "爆仓", "拣货", "骑手", "缺货", "换货", "退款", "补偿"]
+        for token in scenario_tokens:
+            in_query = token in query_lower or token in query
+            in_doc = token in title or token in tags or token in content
+            if in_query and in_doc:
+                score += 1
+
         scored.append((score, doc))
+
     scored.sort(key=lambda x: x[0], reverse=True)
-    return [doc for score, doc in scored[:top_k] if score > 0] or SOP_DOCUMENTS[:1]
+    return [doc for score, doc in scored[:top_k] if score > 0]

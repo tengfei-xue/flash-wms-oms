@@ -1,36 +1,19 @@
-import httpx
+from typing import Any
 
+from app.clients.base import BaseClient
 from app.core.config import settings
+from app.core.exceptions import DownstreamError
 
-"""
-库存相关接口
-"""
+"""库存服务客户端"""
 
 
-class WmsClient:
-    """
-    初始化WmsClient
-    """
-
+class WmsClient(BaseClient):
     def __init__(self) -> None:
-        self.base_url = settings.flash_wms_base_url
+        super().__init__(settings.flash_wms_base_url, "wms")
 
-    async def get_inventory_stats(self) -> list[dict]:
-        """获取库存统计信息"""
-        try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                response = await client.get(f"{self.base_url}/inventory/stats")
-                if response.status_code == 200:
-                    body = response.json()
-                    return body.get("data", [])
-        except httpx.HTTPError:
-            pass
-        return [
-            {
-                "skuId": "SKU001",
-                "skuName": "有机西兰花 500g",
-                "stock": 80,
-                "redisStock": 80,
-                "dailySalesVelocity": 120.0,
-            }
-        ]
+    async def get_inventory_stats(self) -> list[dict[str, Any]]:
+        body = await self._get("/inventory/stats")
+        data = body.get("data")
+        if not isinstance(data, list):
+            raise DownstreamError(self.service_name, "stats 响应 data 非列表")
+        return data

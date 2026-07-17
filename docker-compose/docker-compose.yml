@@ -71,6 +71,32 @@ services:
       flash-network:
         ipv4_address: 172.50.0.5
 
+  flash-ai-service:
+    build:
+      context: ../flash-ai-service
+      dockerfile: Dockerfile
+    container_name: flash-ai-service
+    ports:
+      - "8000:8000"
+    env_file:
+      - common.env
+    environment:
+      FLASH_OMS_BASE_URL: http://flash-oms:8082
+      FLASH_WMS_BASE_URL: http://flash-wms:8083
+      FLASH_INTERNAL_RPC_SECRET: flash-internal-rpc-shared-secret-2026-key
+      OPENAI_API_BASE: https://api.deepseek.com
+      OPENAI_MODEL: deepseek-chat
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    networks:
+      flash-network:
+        ipv4_address: 172.50.0.6
+
 # 划分独立私有桥接网段
 networks:
   flash-network:

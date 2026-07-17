@@ -1,40 +1,24 @@
-import httpx
+from typing import Any
 
+from app.clients.base import BaseClient
 from app.core.config import settings
 
-"""
-订单相关接口
-"""
+"""订单服务客户端"""
 
-
-class OmsClient:
-    """
-    初始化OmsClient
-    """
-
+class OmsClient(BaseClient):
     def __init__(self) -> None:
-        self.base_url = settings.flash_oms_base_url
+        super().__init__(settings.flash_oms_base_url, "oms")
 
+    async def get_order(self, order_no: str) -> dict[str, Any]:
+        body = await self._get(f"/orders/{order_no}")
+        data = body.get("data")
+        if not isinstance(data, dict):
+            raise ValueError("订单详情响应格式异常")
+        return data
 
-    async def get_order(self, order_no: str) -> dict | None:
-        """根据订单号获取订单信息"""
-        try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                response = await client.get(f"{self.base_url}/orders/{order_no}")
-                if response.status_code == 200:
-                    body = response.json()
-                    return body.get("data")
-        except httpx.HTTPError:
-            pass
-        return None
-
-    async def list_delayed_orders_mock(self) -> list[dict]:
-        """模拟获取延迟订单列表"""
-        return [
-            {
-                "orderNo": "ORDMOCK001",
-                "status": "DELIVERING",
-                "delayReason": "天气原因导致配送延迟",
-                "delayHours": 6,
-            }
-        ]
+    async def get_status_logs(self, order_no: str) -> list[dict[str, Any]]:
+        body = await self._get(f"/orders/{order_no}/status-logs")
+        data = body.get("data")
+        if not isinstance(data, list):
+            return []
+        return data
