@@ -35,12 +35,23 @@ public class RedisScriptConfig {
   }
 
   /**
-   * 库存批量补偿 Lua 脚本
+   * 库存批量补偿 Lua 脚本（预占失败：回加 + 清 reserve:done）
    */
   @Bean
   public RedisScript<Long> stockCompensateBatchScript() {
     DefaultRedisScript<Long> script = new DefaultRedisScript<>();
     script.setLocation(new ClassPathResource("lua/stock_compensate_batch.lua"));
+    script.setResultType(Long.class);
+    return script;
+  }
+
+  /**
+   * 释放失败补偿 Lua 脚本（DB 失败：扣回 + 清 release:done）
+   */
+  @Bean
+  public RedisScript<Long> stockCompensateReleaseBatchScript() {
+    DefaultRedisScript<Long> script = new DefaultRedisScript<>();
+    script.setLocation(new ClassPathResource("lua/stock_compensate_release_batch.lua"));
     script.setResultType(Long.class);
     return script;
   }

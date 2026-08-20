@@ -3,6 +3,7 @@ package com.flash.wms.service.inventory;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.flash.common.core.exception.BusinessException;
 import com.flash.common.core.result.ResultCode;
+import com.flash.common.core.security.OperatorSupport;
 import com.flash.common.api.dto.inventory.ReserveLineItem;
 import com.flash.common.api.dto.inventory.StockReleaseRequest;
 import com.flash.wms.entity.WmsInventory;
@@ -11,70 +12,142 @@ import com.flash.wms.enums.ReserveStatus;
 import com.flash.wms.mapper.InventoryMapper;
 import com.flash.wms.mapper.InventoryReserveMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 释放预占：锁定转可用（订单取消）
+ * 释放预占：锁定转可用（订单取消）。
+ * 顺序与预占对称：先 Redis 回加，再 DB 解锁；DB 失败则补偿扣回 Redis。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class StockReleaseService {
+
+    /** 乐观锁冲突时 DB 更新最大重试次数（P2-5） */
+    private static final int VERSION_RETRY_MAX = 3;
 
     private final InventoryReserveMapper inventoryReserveMapper;
     private final InventoryMapper inventoryMapper;
     private final InventoryFlowService inventoryFlowService;
     private final RedisStockService redisStockService;
+    private final PlatformTransactionManager platformTransactionManager;
 
     /**
-     * 释放预占库存
+     * 释放预占库存。
+     * Redis 不在 DB 事务回滚范围内：必须先 Redis 再 DB，失败靠 batchCompensateRelease 补偿。
      */
-    @Transactional
     public void release(StockReleaseRequest request) {
-        // 查询锁定的预占库存
-        List<WmsInventoryReserve> reserves = inventoryReserveMapper.selectList(
-                new LambdaQueryWrapper<WmsInventoryReserve>()
-                        .eq(WmsInventoryReserve::getOrderNo, request.getOrderNo())
-                        .eq(WmsInventoryReserve::getReserveStatus, ReserveStatus.LOCKED.name()));
-        if (reserves.isEmpty()) {
-            // 幂等：无 LOCKED 视为已释放
+        //首先根据订单号查询出所有锁定的库存
+        List<WmsInventoryReserve> locked = listLocked(request.getOrderNo());
+        if (locked.isEmpty()) {
+            // 幂等：无 LOCKED。若仅有 DEDUCTED，说明已出库确认，取消不冲正（产品边界）
+            Long deducted = inventoryReserveMapper.selectCount(
+                    new LambdaQueryWrapper<WmsInventoryReserve>()
+                            .eq(WmsInventoryReserve::getOrderNo, request.getOrderNo())
+                            .eq(WmsInventoryReserve::getReserveStatus, ReserveStatus.DEDUCTED.name()));
+            if (deducted != null && deducted > 0) {
+                log.info("[释放幂等] 订单 {} 仅有 DEDUCTED 记录，出库已确认，取消不冲正", request.getOrderNo());
+            }
             return;
         }
-        // 准备一个预占订单详情列表
-        List<ReserveLineItem> redisLines = new ArrayList<>();
-        // 由于一个预占订单中所有SKU的仓库ID都相同，所以这里取第一个即可
-        Long warehouseId = reserves.get(0).getWarehouseId();
-        // 遍历所有锁定的预占库存
-        for (WmsInventoryReserve reserve : reserves) {
-            // 根据仓库ID和SKU代码查询库存
-            WmsInventory inv = findInventory(reserve.getWarehouseId(), reserve.getSkuCode());
-            // 创建一个库存快照
-            WmsInventory before = copy(inv);
-            // 减少锁定数量
-            inv.setLockedQty(inv.getLockedQty() - reserve.getReserveQty());
-            // 增加可用数量
-            inv.setAvailableQty(inv.getAvailableQty() + reserve.getReserveQty());
-            // 执行DB更新库存
-            inventoryMapper.updateById(inv);
-            // 执行DB记录库存流水变更日志
-            inventoryFlowService.record(before, inv, "UNLOCK", request.getOrderNo(),
-                    0, -reserve.getReserveQty(), reserve.getReserveQty(),
-                    request.getReason() != null ? request.getReason() : "订单取消释放");
-            // 更新预占状态
-            reserve.setReserveStatus(ReserveStatus.RELEASED.name());
-            // 执行DB更新预占库存
-            inventoryReserveMapper.updateById(reserve);
+        //获取该订单中的所有SKU的仓库ID
+        Long warehouseId = locked.get(0).getWarehouseId();
+        //构建 Redis 操作的库存行项目列表
+        List<ReserveLineItem> redisLines = buildRedisLines(locked);
 
+        // Redis 在事务外执行；DB 用 TransactionTemplate，避免自调用导致 @Transactional 失效
+        boolean redisDone = false;
+        try {
+            // 先执行 Redis 库存回加
+            redisStockService.batchIncrAvailable(warehouseId, request.getOrderNo(), redisLines);
+            redisDone = true;
+            // Redis 已成功后，用编程式事务（TransactionTemplate）包住 DB 多行更新。
+            // 不用本类方法上的 @Transactional：releaseDb 是 private 自调用，Spring AOP 代理进不来，注解会失效。
+            TransactionTemplate tx = new TransactionTemplate(platformTransactionManager);
+            tx.executeWithoutResult(status -> releaseDb(request));
+        } catch (RuntimeException ex) {
+            if (redisDone) {
+                log.error("[释放补偿] Redis 已回加但 DB 失败，扣回 Redis 并清 release:done: orderNo={}",
+                        request.getOrderNo(), ex);
+                redisStockService.batchCompensateRelease(warehouseId, request.getOrderNo(), redisLines);
+            }
+            throw ex;
+        }
+    }
+
+    /**
+     * 事务内：LOCKED → 三账解锁 + 流水 UNLOCK + reserve=RELEASED
+     */
+    private void releaseDb(StockReleaseRequest request) {
+        List<WmsInventoryReserve> reserves = listLocked(request.getOrderNo());
+        if (reserves.isEmpty()) {
+            // 并发下另一线程可能已释放完毕，DB 侧幂等成功
+            return;
+        }
+        String reason = request.getReason() != null ? request.getReason() : "订单取消释放";
+        // 操作人：请求体 > SecurityContext > 0（系统）
+        long operatorId = OperatorSupport.resolve(request.getOperatorId());
+        for (WmsInventoryReserve reserve : reserves) {
+            // 释放库存            
+            unlockInventoryWithRetry(reserve, request.getOrderNo(), reason, operatorId);
+            // 更新库存预占状态
+            reserve.setReserveStatus(ReserveStatus.RELEASED.name());
+            // 更新库存预占记录
+            inventoryReserveMapper.updateById(reserve);
+        }
+    }
+
+    /**
+     * 乐观锁更新库存；updated==0 时重查再试，最多 VERSION_RETRY_MAX 次
+     */
+    private void unlockInventoryWithRetry(WmsInventoryReserve reserve, String orderNo, String reason, long operatorId) {
+        for (int attempt = 1; attempt <= VERSION_RETRY_MAX; attempt++) {
+            WmsInventory inv = findInventory(reserve.getWarehouseId(), reserve.getSkuCode());
+            WmsInventory before = copy(inv);
+            inv.setLockedQty(inv.getLockedQty() - reserve.getReserveQty());
+            inv.setAvailableQty(inv.getAvailableQty() + reserve.getReserveQty());
+            int updated = inventoryMapper.updateById(inv);
+            // 库存释放成功后，记录库存流水
+            if (updated > 0) {
+                inventoryFlowService.record(before, inv, "UNLOCK", orderNo,
+                        0, -reserve.getReserveQty(), reserve.getReserveQty(), reason, operatorId);
+                return;
+            }
+            log.warn("[释放重试] 乐观锁冲突 attempt={}/{} sku={} orderNo={}",
+                    attempt, VERSION_RETRY_MAX, reserve.getSkuCode(), orderNo);
+        }
+        throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(), "库存更新失败，请重试");
+    }
+
+    /**
+     * 根据订单号查询锁定的库存
+     */
+    private List<WmsInventoryReserve> listLocked(String orderNo) {
+        return inventoryReserveMapper.selectList(
+                new LambdaQueryWrapper<WmsInventoryReserve>()
+                        .eq(WmsInventoryReserve::getOrderNo, orderNo)
+                        .eq(WmsInventoryReserve::getReserveStatus, ReserveStatus.LOCKED.name()));
+    }
+
+    /**
+     * 构建 Redis 操作的库存行项目列表
+     */
+    private List<ReserveLineItem> buildRedisLines(List<WmsInventoryReserve> reserves) {
+        List<ReserveLineItem> redisLines = new ArrayList<>();
+        for (WmsInventoryReserve reserve : reserves) {
             ReserveLineItem line = new ReserveLineItem();
             line.setSkuCode(reserve.getSkuCode());
             line.setQuantity(reserve.getReserveQty());
+            line.setOrderItemId(reserve.getOrderItemId());
             redisLines.add(line);
         }
-        // 执行Redis批量增加可用数量（orderNo 幂等，配合 OMS WmsReleaseRetryHelper 重试）
-        redisStockService.batchIncrAvailable(warehouseId, request.getOrderNo(), redisLines);
+        return redisLines;
     }
 
     /**

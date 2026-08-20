@@ -14,11 +14,14 @@ public class InventoryFlowService {
 
     private final InventoryFlowMapper inventoryFlowMapper;
 
+
+
     /**
-     * 记录库存变化
+     * 记录库存变化；operatorId 为空时按 0 写入
      */
     public void record(WmsInventory before, WmsInventory after, String bizType, String bizNo,
-                       int changePhysical, int changeLocked, int changeAvailable, String remark) {
+                       int changePhysical, int changeLocked, int changeAvailable, String remark,
+                       Long operatorId) {
         WmsInventoryFlow flow = new WmsInventoryFlow();
         // 流水号，使用 UUID
         flow.setFlowNo("FL" + UUID.randomUUID().toString().replace("-", "").substring(0, 18).toUpperCase());
@@ -37,8 +40,8 @@ public class InventoryFlowService {
         flow.setBeforeAvailable(before.getAvailableQty());
         flow.setAfterAvailable(after.getAvailableQty());
         flow.setRemark(remark);
-        // 操作员ID，暂定为0，后续根据登录用户动态获取
-        flow.setOperatorId(0L);
+        // 调用方应已通过 OperatorSupport.resolve；此处仅兜底 null → 0（系统）
+        flow.setOperatorId(operatorId != null ? operatorId : 0L);
         inventoryFlowMapper.insert(flow);
     }
 }

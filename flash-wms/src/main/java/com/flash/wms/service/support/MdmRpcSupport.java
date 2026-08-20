@@ -40,7 +40,7 @@ public class MdmRpcSupport {
     }
 
     /**
-     * 解析 Feign 调用结果
+     * 解析 Feign 调用结果, 统一处理失败结果
      */
     private <T> T unwrap(Result<T> result, String action) {
         if (result == null) {

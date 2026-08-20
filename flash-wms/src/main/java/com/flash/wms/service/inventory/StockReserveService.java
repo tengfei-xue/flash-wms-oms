@@ -3,6 +3,7 @@ package com.flash.wms.service.inventory;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.flash.common.core.exception.BusinessException;
 import com.flash.common.core.result.ResultCode;
+import com.flash.common.core.security.OperatorSupport;
 import com.flash.common.api.dto.inventory.StockReserveRequest;
 import com.flash.common.api.dto.inventory.StockReserveResponse;
 import com.flash.common.api.dto.inventory.ReserveLineItem;
@@ -31,6 +32,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class StockReserveService {
 
+    /** @Version 冲突时最多重试次数 */
+    private static final int MAX_OPTIMISTIC_RETRY = 3;
+
     private final InventoryMapper inventoryMapper;
     private final InventoryReserveMapper inventoryReserveMapper;
     private final InventoryFlowService inventoryFlowService;
@@ -58,17 +62,20 @@ public class StockReserveService {
     }
 
     /**
-     * 批量原子预占库存：orderNo 幂等（已存在 LOCKED 则直接返回成功结果，配合 OMS 孤儿预占/对账重试）
+     * 批量原子预占库存
      */
     @Transactional
     public StockReserveBatchResponse batchReserve(StockReserveBatchRequest request) {
         // 按 SKU 编码升序加锁，保证并发线程对 wms_inventory 行锁顺序一致，避免死锁
         request.getLines().sort(Comparator.comparing(ReserveLineItem::getSkuCode));
+        // 首先按订单号和状态查询已存在的锁定预占记录
         List<WmsInventoryReserve> existingReserves = inventoryReserveMapper.selectList(
                 new LambdaQueryWrapper<WmsInventoryReserve>()
                         .eq(WmsInventoryReserve::getOrderNo, request.getOrderNo())
                         .eq(WmsInventoryReserve::getReserveStatus, ReserveStatus.LOCKED.name()));
         if (!existingReserves.isEmpty()) {
+            // 幂等命中时校验行一致性：按 skuCode 排序后比对 sku+qty，不一致则拒绝静默成功
+            assertReserveLinesMatch(existingReserves, request.getLines());
             log.info("[预占幂等] 订单号 {} 已存在 LOCKED 预占记录，直接返回", request.getOrderNo());
             return buildIdempotentResponse(request.getOrderNo(), request.getWarehouseId(), existingReserves);
         }
@@ -83,22 +90,44 @@ public class StockReserveService {
         }
         boolean redisDone = false;
         try {
-            // 扣减 Redis 可用库存
+            // 首先扣减 Redis 可用库存
             redisStockService.batchDeductAvailable(request.getWarehouseId(), request.getOrderNo(), request.getLines());
             redisDone = true;
+            // redis库存扣减成功后，开始扣减DB库存
+
+            //初始化一个返回结果列表
             List<StockReserveBatchResponse.LineResult> lineResults = new ArrayList<>();
             for (int i = 0; i < request.getLines().size(); i++) {
                 ReserveLineItem line = request.getLines().get(i);
-                WmsInventory before = copy(inventories.get(i));
                 WmsInventory inv = inventories.get(i);
-                inv.setAvailableQty(inv.getAvailableQty() - line.getQuantity());
-                inv.setLockedQty(inv.getLockedQty() + line.getQuantity());
-                int updated = inventoryMapper.updateById(inv);
+                WmsInventory before = null;
+                int updated = 0;
+                // @Version 冲突时重新 select 再算，最多重试 MAX_OPTIMISTIC_RETRY 次
+                for (int attempt = 1; attempt <= MAX_OPTIMISTIC_RETRY; attempt++) {
+                    if (attempt > 1) {
+                        inv = findInventory(request.getWarehouseId(), line.getSkuCode());
+                        if (inv.getAvailableQty() < line.getQuantity()) {
+                            throw new BusinessException(ResultCode.STOCK_NOT_ENOUGH.getCode(),
+                                    "SKU " + line.getSkuCode() + " 可用库存不足");
+                        }
+                    }
+                    before = copy(inv);
+                    inv.setAvailableQty(inv.getAvailableQty() - line.getQuantity());
+                    inv.setLockedQty(inv.getLockedQty() + line.getQuantity());
+                    updated = inventoryMapper.updateById(inv);
+                    if (updated > 0) {
+                        break;
+                    }
+                    log.warn("[预占乐观锁] SKU {} 更新冲突，第 {} 次重试", line.getSkuCode(), attempt);
+                }
                 if (updated == 0) {
                     throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(), "库存更新失败，请重试");
                 }
+                // 数据库库存更新成功，记录库存流水（操作人：请求体 > SecurityContext > 0）
                 inventoryFlowService.record(before, inv, "LOCK", request.getOrderNo(),
-                        0, line.getQuantity(), -line.getQuantity(), "订单批量预占");
+                        0, line.getQuantity(), -line.getQuantity(), "订单批量预占",
+                        OperatorSupport.resolve(request.getOperatorId()));
+                // 库存流水记录成功后，记录库存预占
                 WmsInventoryReserve reserve = new WmsInventoryReserve();
                 reserve.setReserveNo("RSV" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase());
                 reserve.setOrderId(request.getOrderId() != null ? request.getOrderId() : 0L);
@@ -119,6 +148,28 @@ public class StockReserveService {
                 redisStockService.batchCompensateReserve(request.getWarehouseId(), request.getOrderNo(), request.getLines());
             }
             throw ex;
+        }
+    }
+
+    /**
+     * 幂等命中时比对已有 LOCKED 行与请求 lines：按 skuCode 排序后 sku+qty 须一致
+     */
+    private void assertReserveLinesMatch(List<WmsInventoryReserve> existing, List<ReserveLineItem> requestLines) {
+        // 首先将现有预占记录按 skuCode 升序排序
+        List<WmsInventoryReserve> sortedExisting = new ArrayList<>(existing);
+        sortedExisting.sort(Comparator.comparing(WmsInventoryReserve::getSkuCode));
+        if (sortedExisting.size() != requestLines.size()) {
+            throw new BusinessException(ResultCode.BAD_REQUEST.getCode(),
+                    "预占幂等行不一致：已有 LOCKED 行数与请求不符");
+        }
+        for (int i = 0; i < sortedExisting.size(); i++) {
+            WmsInventoryReserve reserve = sortedExisting.get(i);
+            ReserveLineItem line = requestLines.get(i);
+            if (!reserve.getSkuCode().equals(line.getSkuCode())
+                    || !reserve.getReserveQty().equals(line.getQuantity())) {
+                throw new BusinessException(ResultCode.BAD_REQUEST.getCode(),
+                        "预占幂等行不一致：SKU/数量与已有 LOCKED 记录不符");
+            }
         }
     }
 

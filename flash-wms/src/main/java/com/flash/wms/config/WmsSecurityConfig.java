@@ -16,12 +16,9 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * WMS 本地安全策略：Filter / EntryPoint / AccessDeniedHandler 由 flash-auth-client 自动装配，
- * 本类仅负责组装 {@link SecurityFilterChain} 与白名单策略。
- *
- * @author 薛腾飞
- * @since 1.0.0
+ * 安全配置类，用于配置安全相关的bean
  */
+
 @Configuration
 @EnableWebSecurity // 启用Web安全配置
 @EnableConfigurationProperties(SecurityProperties.class) // 启用配置属性
@@ -35,16 +32,23 @@ public class WmsSecurityConfig {
             JwtAuthenticationFilter jwtAuthenticationFilter,
             RestAuthenticationEntryPoint authenticationEntryPoint,
             RestAccessDeniedHandler accessDeniedHandler) throws Exception {
+        // 获取白名单URL
         String[] permitUrls = securityProperties.getPermitUrls().toArray(new String[0]);
+        // 禁用CSRF保护
         http.csrf(AbstractHttpConfigurer::disable)
+                // 设置会话管理策略为无状态
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // 设置异常处理
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
+                // 设置授权请求
                 .authorizeHttpRequests(auth -> {
+                    // 设置白名单URL
                     auth.requestMatchers(permitUrls).permitAll();
                     auth.anyRequest().authenticated();
                 })
+                // 添加JWT认证过滤器
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }

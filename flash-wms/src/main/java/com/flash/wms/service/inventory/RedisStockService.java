@@ -37,6 +37,7 @@ public class RedisStockService {
     private final RedisScript<Long> stockReserveBatchScript;
     private final RedisScript<Long> stockReleaseBatchScript;
     private final RedisScript<Long> stockCompensateBatchScript;
+    private final RedisScript<Long> stockCompensateReleaseBatchScript;
     private final RedissonClient redissonClient;
     private final InventoryMapper inventoryMapper;
 
@@ -55,8 +56,13 @@ public class RedisStockService {
             return;
         }
         requireOrderNo(orderNo);
+        // 缺 key 时 Lua 会把缺失当成 0，预占前先 lazy sync，避免假 STOCK_NOT_ENOUGH
+        ensureStockKeysPresent(warehouseId, lines);
+        // 构建 Lua 脚本的 Key 列表，第一个key为幂等标记，后续key为每个SKU的库存key
         List<String> keys = buildScriptKeys(RESERVE_DONE_PREFIX + orderNo, warehouseId, lines);
+        // 构建 Lua 脚本的参数列表，参数为每个SKU的预占数量
         List<String> args = buildQuantityArgs(lines);
+        // 执行 Lua 脚本
         executeBatchScript(warehouseId, stockReserveBatchScript, keys, args, "批量预占", true);
     }
 
@@ -68,8 +74,11 @@ public class RedisStockService {
             return;
         }
         requireOrderNo(orderNo);
+        // 构建 Lua 脚本的 Key 列表，第一个key为幂等标记，后续key为每个SKU的库存key
         List<String> keys = buildScriptKeys(RELEASE_DONE_PREFIX + orderNo, warehouseId, lines);
+        // 构建 Lua 脚本的参数列表，参数为每个SKU的释放数量
         List<String> args = buildQuantityArgs(lines);
+        // 执行 Lua 脚本
         executeBatchScript(warehouseId, stockReleaseBatchScript, keys, args, "批量释放", false);
     }
 
@@ -81,9 +90,25 @@ public class RedisStockService {
             return;
         }
         requireOrderNo(orderNo);
+        // 构建 Lua 脚本的 Key 列表，第一个key为幂等标记，后续key为每个SKU的库存key
         List<String> keys = buildScriptKeys(RESERVE_DONE_PREFIX + orderNo, warehouseId, lines);
+        // 构建 Lua 脚本的参数列表，参数为每个SKU的预占数量
         List<String> args = buildQuantityArgs(lines);
+        // 执行 Lua 脚本
         executeBatchScript(warehouseId, stockCompensateBatchScript, keys, args, "预占补偿", false);
+    }
+
+    /**
+     * 释放 DB 失败补偿：扣回 Redis（撤销 INCRBY）并清除 release:done，避免 Redis 永久多货
+     */
+    public void batchCompensateRelease(Long warehouseId, String orderNo, List<ReserveLineItem> lines) {
+        if (lines.isEmpty()) {
+            return;
+        }
+        requireOrderNo(orderNo);
+        List<String> keys = buildScriptKeys(RELEASE_DONE_PREFIX + orderNo, warehouseId, lines);
+        List<String> args = buildQuantityArgs(lines);
+        executeBatchScript(warehouseId, stockCompensateReleaseBatchScript, keys, args, "释放补偿", false);
     }
 
     /**
@@ -93,12 +118,48 @@ public class RedisStockService {
         stringRedisTemplate.opsForValue().set(buildStockKey(warehouseId, skuCode), String.valueOf(availableQty));
     }
 
-    public int getRedisAvailable(Long warehouseId, String skuCode) {
-        String value = stringRedisTemplate.opsForValue().get(buildStockKey(warehouseId, skuCode));
-        return value == null ? 0 : Integer.parseInt(value);
+    /**
+     * 删除库存 Redis key（建账删除且三账为 0 时调用，避免幽灵 key）
+     */
+    public void deleteStockKey(Long warehouseId, String skuCode) {
+        stringRedisTemplate.delete(buildStockKey(warehouseId, skuCode));
     }
 
-    /** 全量将 DB 可用库存写入 Redis */
+    /**
+     * 读取 Redis 可用库存。
+     * key 不存在 ≠ 真 0：回源 DB 写回后再读；库存行不存在则抛 NOT_FOUND（与 syncOneFromDb 一致）。
+     * key 存在且值为 0 时仍返回 0（真断货）。
+     */
+    public int getRedisAvailable(Long warehouseId, String skuCode) {
+        String key = buildStockKey(warehouseId, skuCode);
+        String value = stringRedisTemplate.opsForValue().get(key);
+        if (value == null) {
+            // lazy sync：flush / 冷启动后缺 key 时避免 AI stats / 读路径假断货
+            syncOneFromDb(warehouseId, skuCode);
+            value = stringRedisTemplate.opsForValue().get(key);
+            if (value == null) {
+                return 0;
+            }
+        }
+        return Integer.parseInt(value);
+    }
+
+    /**
+     * 预占前确保各 SKU 的 Redis key 存在；缺失则 syncOneFromDb 写回。
+     * 库存行不存在时由 syncOneFromDb 抛 NOT_FOUND。
+     */
+    public void ensureStockKeysPresent(Long warehouseId, List<ReserveLineItem> lines) {
+        for (ReserveLineItem line : lines) {
+            String key = buildStockKey(warehouseId, line.getSkuCode());
+            if (!Boolean.TRUE.equals(stringRedisTemplate.hasKey(key))) {
+                syncOneFromDb(warehouseId, line.getSkuCode());
+            }
+        }
+    }
+
+    /**
+     *  全量将 DB 可用库存写入 Redis
+     */
     public int syncAllFromDb() {
         List<WmsInventory> list = inventoryMapper.selectList(new LambdaQueryWrapper<>());
         for (WmsInventory inv : list) {
@@ -107,6 +168,9 @@ public class RedisStockService {
         return list.size();
     }
 
+    /**
+     * 单个将 DB 可用库存写入 Redis
+     */
     public void syncOneFromDb(Long warehouseId, String skuCode) {
         WmsInventory inv = inventoryMapper.selectOne(
                 new LambdaQueryWrapper<WmsInventory>()
@@ -159,17 +223,22 @@ public class RedisStockService {
             if (!lock.tryLock(3, 15, TimeUnit.SECONDS)) {
                 throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(), action + "繁忙，请稍后重试");
             }
+            // 执行 Lua 脚本
             Long result = stringRedisTemplate.execute(script, keys, args.toArray());
+            // 如果 Redis 响应为空，则抛出异常
             if (result == null) {
                 throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(), action + " Redis 响应为空");
             }
+            // 如果 Redis 响应为 1，则表示幂等重入，跳过重复操作
             if (result == 1) {
                 log.info("[Redis幂等] {} 单据已处理，跳过重复操作: key={}", action, keys.get(0));
                 return;
             }
+            // 如果 Redis 响应为 0，则表示成功
             if (result == 0) {
                 return;
             }
+            // 如果预占脚本且 Redis 响应为 -2，则表示库存不足
             if (reserveScript && result == -2) {
                 throw new BusinessException(ResultCode.STOCK_NOT_ENOUGH);
             }

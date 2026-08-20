@@ -5,9 +5,10 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.flash.common.api.po.mdm.MdmSku;
 import com.flash.common.core.exception.BusinessException;
 import com.flash.common.api.dto.common.PageResult;
+import com.flash.wms.dto.InventoryFlowPageQuery;
+import com.flash.wms.dto.InventoryReservePageQuery;
+import com.flash.wms.dto.InventorySnapshotPageQuery;
 import com.flash.wms.dto.InventoryStatsResponse;
-import com.flash.wms.dto.inventory.InventoryFlowPageQuery;
-import com.flash.wms.dto.inventory.InventorySnapshotPageQuery;
 import com.flash.wms.entity.WmsInventoryFlow;
 import com.flash.wms.entity.WmsInventoryReserve;
 import com.flash.wms.entity.WmsInventorySnapshot;
@@ -48,6 +49,7 @@ public class InventoryQueryService {
                     } catch (BusinessException ignored) {
                         // SKU 主数据不可用时降级展示 skuCode
                     }
+                    // 根据仓库和 SKU ID 加载每日销售量
                     double velocity = inventorySnapshotService.loadDailySalesVelocity(inv.getWarehouseId(), inv.getSkuId());
                     return new InventoryStatsResponse(
                             inv.getWarehouseId(),
@@ -57,7 +59,8 @@ public class InventoryQueryService {
                             inv.getLockedQty(),
                             inv.getAvailableQty(),
                             redisStockService.getRedisAvailable(inv.getWarehouseId(), inv.getSkuCode()),
-                            velocity);
+                            velocity,
+                            inv.getSafetyStock() == null ? 0 : inv.getSafetyStock());
                 })
                 .collect(Collectors.toList());
     }
@@ -67,7 +70,7 @@ public class InventoryQueryService {
                 new LambdaQueryWrapper<WmsInventoryReserve>().eq(WmsInventoryReserve::getOrderNo, orderNo));
     }
 
-    public PageResult<WmsInventoryReserve> pageReserve(com.flash.wms.dto.inventory.InventoryReservePageQuery query) {
+    public PageResult<WmsInventoryReserve> pageReserve(InventoryReservePageQuery query) {
         LambdaQueryWrapper<WmsInventoryReserve> wrapper = new LambdaQueryWrapper<>();
         if (StringUtils.hasText(query.getOrderNo())) {
             wrapper.eq(WmsInventoryReserve::getOrderNo, query.getOrderNo());
@@ -94,6 +97,12 @@ public class InventoryQueryService {
         }
         if (StringUtils.hasText(query.getBizType())) {
             wrapper.eq(WmsInventoryFlow::getBizType, query.getBizType());
+        }
+        if (query.getFromTime() != null) {
+            wrapper.ge(WmsInventoryFlow::getCreateTime, query.getFromTime());
+        }
+        if (query.getToTime() != null) {
+            wrapper.le(WmsInventoryFlow::getCreateTime, query.getToTime());
         }
         wrapper.orderByDesc(WmsInventoryFlow::getCreateTime);
         Page<WmsInventoryFlow> page = inventoryFlowMapper.selectPage(
