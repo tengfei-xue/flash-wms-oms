@@ -1,6 +1,7 @@
 package com.flash.oms.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.flash.common.core.security.OperatorSupport;
 import com.flash.oms.entity.OmsOrder;
 import com.flash.oms.entity.OmsOrderStatusLog;
 import com.flash.oms.enums.OrderStatus;
@@ -26,8 +27,8 @@ public class OrderStatusLogService {
         log.setToStatus(to);
         log.setEventCode(eventCode);
         log.setRemark(remark);
-        log.setOperatorId(0L);
-        log.setOperatorType("SYSTEM");
+        log.setOperatorId(OperatorSupport.resolve(null));
+        log.setOperatorType(OperatorSupport.resolveType(null));
         orderStatusLogMapper.insert(log);
     }
 

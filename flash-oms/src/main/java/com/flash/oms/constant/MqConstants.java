@@ -8,8 +8,17 @@ package com.flash.oms.constant;
  */
 public final class MqConstants {
 
+    /**
+     * 订单创建交换机
+     */
     public static final String ORDER_EXCHANGE = "flash.order.topic";
+    /**
+     * 订单创建队列
+     */
     public static final String ORDER_CREATE_QUEUE = "flash.order.create";
+    /**
+     * 订单创建路由键
+     */
     public static final String ORDER_CREATE_ROUTING_KEY = "order.create";
 
     private MqConstants() {

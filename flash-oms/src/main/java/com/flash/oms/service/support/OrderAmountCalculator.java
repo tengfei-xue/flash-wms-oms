@@ -34,14 +34,16 @@ public class OrderAmountCalculator {
                                    BigDecimal channelPayAmount) {
         //初始化一个集合用于存储价格漂移警告信息
         List<String> driftWarnings = new ArrayList<>();
+        // 初始化商品价格
         BigDecimal goodsAmount = BigDecimal.ZERO;
+        // 初始化订单商品总数量
         int totalQty = 0;
         List<OmsOrderItem> builtItems = new ArrayList<>();
         int lineNo = 1;
         for (LineInput line : lines) {
             //首先确保渠道成交价快照存在且大于0
             BigDecimal unitPrice = requireChannelUnitPrice(line);
-            //审核MDM价格漂移
+            // sku.salePrice = MDM 参考售价；unitPrice = 渠道成交价快照，二者分离才可做漂移审计
             auditMdmPriceDrift(line.sku(), unitPrice, driftWarnings);
             //计算行金额
             BigDecimal lineAmount = unitPrice.multiply(BigDecimal.valueOf(line.quantity()))
@@ -54,13 +56,14 @@ public class OrderAmountCalculator {
             item.setUnitPrice(unitPrice);
             item.setQuantity(line.quantity());
             item.setLineAmount(lineAmount);
-            item.setItemStatus("NORMAL");
+            item.setItemStatus(OmsOrderItem.STATUS_NORMAL);
             builtItems.add(item);
             goodsAmount = goodsAmount.add(lineAmount);
             totalQty += line.quantity();
         }
 
         goodsAmount = goodsAmount.setScale(2, RoundingMode.HALF_UP);
+        // 逐行 HALF_UP 后重算行合计，与循环累加值比对并均摊尾差到最后一行（避免分位进位不一致）
         BigDecimal lineSum = builtItems.stream()
                 .map(OmsOrderItem::getLineAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)

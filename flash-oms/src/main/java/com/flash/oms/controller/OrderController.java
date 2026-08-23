@@ -1,9 +1,9 @@
 package com.flash.oms.controller;
 
-import com.flash.common.api.dto.order.OrderDetailResponse;
 import com.flash.common.core.result.Result;
 import com.flash.oms.dto.CreateOrderRequest;
 import com.flash.oms.dto.CreateOrderResponse;
+import com.flash.oms.dto.OrderDetailResponse;
 import com.flash.oms.dto.OrderPageResponse;
 import com.flash.oms.service.OrderService;
 import jakarta.validation.Valid;
@@ -36,11 +36,26 @@ public class OrderController {
     }
 
     /**
-     * 根据订单号获取订单详情
+     * 根据订单号获取订单富详情。供AI 客服使用。
      */
     @GetMapping("/{orderNo}")
-    @Operation(summary = "获取订单", description = "根据订单号获取订单详情")
+    @Operation(
+            summary = "获取订单富详情",
+            description = "根据订单号返回完整订单详情（含行项目、金额、仓库、状态枚举名）")
     public Result<OrderDetailResponse> getOrder(@PathVariable String orderNo) {
+        return Result.success(orderService.getOrder(orderNo));
+    }
+
+    /**
+     * 订单瘦详情。
+     * 仅含 orderNo、userId、status(ordinal)、totalPrice，与 common OrderDetailResponse 对齐。
+     */
+    @GetMapping("/{orderNo}/brief")
+    @Operation(
+            summary = "获取订单瘦详情",
+            description = "供 Feign/RPC 使用的精简字段；REST 主路径请用 GET /orders/{orderNo}")
+    public Result<com.flash.common.api.dto.order.OrderDetailResponse> getOrderBrief(
+            @PathVariable String orderNo) {
         return Result.success(orderService.getOrderDetail(orderNo));
     }
 

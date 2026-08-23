@@ -29,10 +29,10 @@ public class OrderActionController {
     private final OrderService orderService;
 
     /**
-     * 支付成功
+     * 支付
      */
     @PostMapping("/{orderNo}/pay")
-    @Operation(summary = "支付成功")
+    @Operation(summary = "支付")
     public Result<OrderDetailResponse> pay(@PathVariable String orderNo) {
         orderActionService.pay(orderNo);
         return Result.success(orderService.getOrder(orderNo));

@@ -34,6 +34,7 @@ public class OrderConsumeTransactionService {
     private final OrderDeliveryMapper orderDeliveryMapper;
     private final OrderStatusLogService orderStatusLogService;
     private final OrderStateTransitionService orderStateTransitionService;
+    private final SkuSnapshotResolver skuSnapshotResolver;
 
     /**
      * 阶段一：幂等校验 + 金额风控 + 四表落库 + CREATE 日志，立即提交释放连接。
@@ -51,7 +52,7 @@ public class OrderConsumeTransactionService {
         List<OrderAmountCalculator.LineInput> lineInputs = new ArrayList<>();
         for (OrderMessage.Line line : message.getLines()) {
             lineInputs.add(new OrderAmountCalculator.LineInput(
-                    SkuSnapshotResolver.buildPricingSnapshot(line.getSkuCode(), line.getChannelUnitPrice()),
+                    skuSnapshotResolver.resolveForPricing(line.getSkuCode()),
                     line.getQuantity(),
                     line.getChannelUnitPrice()));
         }

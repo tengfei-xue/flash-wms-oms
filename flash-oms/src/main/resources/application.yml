@@ -1,12 +1,11 @@
 # OMS 私有配置（基础设施见 Nacos：datasource.yaml / common.yaml）
 spring:
   rabbitmq:
-    host: 10.104.0.111
+    host: 114.55.99.133
     port: 5672
-    username: enge
-    password: Xtf258369..
+    username: admin
+    password: admin
 
 flash:
   security:
     enabled: true # 启用 JWT 防护
-

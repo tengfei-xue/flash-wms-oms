@@ -39,6 +39,7 @@ public class OrderStateTransitionService {
     public OmsOrder transition(String orderNo, OrderStatus expectedFrom, TransitionAction action,
                                String eventCode, String remark, Consumer<OmsOrder> enricher) {
         OmsOrder order = loadOrder(orderNo);
+        // 首先进行幂等性校验
         if (expectedFrom != null && order.getStatus() != expectedFrom) {
             throw new BusinessException(ResultCode.DUPLICATE_REQUEST.getCode(),
                     "订单状态已变化，拒绝推进: 期望=" + expectedFrom + " 实际=" + order.getStatus());

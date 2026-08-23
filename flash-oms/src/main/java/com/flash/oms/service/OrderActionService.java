@@ -40,11 +40,15 @@ public class OrderActionService {
      * 支付：支持幂等；pay 超时进入支付异常态而非简单抛错。
      */
     public OmsOrder pay(String orderNo) {
+        // 首先根据订单号查询订单
         OmsOrder current = findByOrderNo(orderNo);
+        // 对订单状态进行校验
         OrderExceptionalGuard.rejectRegularAction(current, "pay");
+        // 如果订单状态为已支付，则直接返回
         if (current.getStatus() == OrderStatus.PAID) {
             return current;
         }
+        // 调用订单状态转移服务，将订单状态从待支付状态转移到已支付状态
         OmsOrder order = orderStateTransitionService.transition(orderNo, OrderStatus.PENDING_PAYMENT,
                 ctx -> ctx.pay(), "PAY", "[支付成功] 订单号 " + orderNo + " 用户完成支付", o -> {
                     o.setPayStatus(1);

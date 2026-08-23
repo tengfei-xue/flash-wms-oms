@@ -55,10 +55,14 @@ public class OrderService {
      * 提交订单（Redis 单据级幂等防刷 + 答复幂等）
      */
     public CreateOrderResponse submitOrder(CreateOrderRequest request) {
+        // 构建redis幂等键
         String redisKey = IDEMPOTENT_KEY_PREFIX + request.getIdempotentKey();
+        // 尝试获取锁
         Boolean acquired = stringRedisTemplate.opsForValue()
                 .setIfAbsent(redisKey, IDEMPOTENT_PROCESSING, Duration.ofSeconds(30));
+        // 如果获取锁失败，则判断是否是幂等处理中
         if (!Boolean.TRUE.equals(acquired)) {
+            // 获取幂等处理中状态
             String cached = stringRedisTemplate.opsForValue().get(redisKey);
             if (isCompletedOrderNo(cached)) {
                 log.info("[答复幂等] idempotentKey={} 命中已完成订单 orderNo={}", request.getIdempotentKey(), cached);
@@ -66,9 +70,11 @@ public class OrderService {
             }
             throw new BusinessException(ResultCode.REPEATED_SUBMIT);
         }
-
+        // 获取锁成功，开始处理订单
         try {
+            // 首先验证配送信息
             validateDeliveryForSubmit(request);
+            // 验证渠道平台实付金额不能为空
             if (request.getChannelPayAmount() == null) {
                 throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), "渠道平台实付金额 不能为空，用于渠道实付对账");
             }
@@ -85,7 +91,9 @@ public class OrderService {
                     throw new BusinessException(ResultCode.BAD_REQUEST.getCode(),
                             "channelUnitPrice 须大于0: " + item.getSkuCode());
                 }
+                // 验证skuCode是否存在
                 SkuSnapshotResolver.requireSkuCode(item.getSkuCode());
+                //组装订单行信息
                 OrderMessage.Line line = new OrderMessage.Line();
                 line.setSkuCode(item.getSkuCode());
                 line.setQuantity(item.getQuantity());
@@ -114,9 +122,9 @@ public class OrderService {
             message.setReceiverAddress(request.getReceiverAddress());
             message.setReceiverLng(request.getReceiverLng());
             message.setReceiverLat(request.getReceiverLat());
-
+            // 异步发送创建订单消息
             orderProducer.sendCreateOrderMessage(message);
-
+            // 设置幂等键，用于幂等处理
             stringRedisTemplate.opsForValue().set(redisKey, orderNo, Duration.ofDays(1));
             return new CreateOrderResponse(orderNo, "订单已受理，等待异步落库");
         } catch (RuntimeException ex) {
@@ -125,6 +133,9 @@ public class OrderService {
         }
     }
 
+    /**
+     * 判断是否是已完成订单号
+     */
     private boolean isCompletedOrderNo(String cached) {
         return StringUtils.hasText(cached) && !IDEMPOTENT_PROCESSING.equals(cached);
     }
@@ -163,7 +174,6 @@ public class OrderService {
             log.info("[幂等跳过] 订单号 {} 已终态 {}", existing.getOrderNo(), existing.getStatus());
             return;
         }
-        // 情况2：WMS异常态 → 尝试二次预占
         // 情况2：WMS 占坑/异常态 → 三阶段自愈
         if (existing.getStatus() == OrderStatus.WMS_PROCESSING) {
             resumeOrphanReserve(existing.getOrderNo());
@@ -191,13 +201,17 @@ public class OrderService {
         }
         log.info("[孤儿预占恢复] 订单号 {} 已占坑 WMS_PROCESSING，开始无锁 RPC", orderNo);
         try {
+            // 调用WMS进行库存预占
             reserveInventory(lock.warehouseId(), lock.orderNo(), lock.orderId(), lock.items());
+            // 调用三阶段收尾
             orderConsumeTransactionService.phase3CompleteReserveSuccess(orderNo, "WMS_ORPHAN_OK",
                     "[孤儿预占恢复] 订单号 " + orderNo + " WMS 幂等预占确认成功，恢复待支付");
             log.info("[孤儿预占恢复] 订单号 {} 已完成三阶段收尾", orderNo);
-        } catch (BusinessException e) {
+        } catch (BusinessException e) { 
+            // 处理业务异常
             handleReserveBusinessFailure(orderNo, e);
         } catch (Exception e) {
+            // 处理WMS预占结果未知异常
             handleReserveUnknownFailure(orderNo, e);
         }
     }
@@ -261,6 +275,9 @@ public class OrderService {
         return e.getCode() == ResultCode.INTERFACE_OUTER_INVOKE_UNKNOWN.getCode();
     }
 
+    /**
+     * 库存预占
+     */
     private void reserveInventory(Long warehouseId, String orderNo, Long orderId, List<OmsOrderItem> items) {
         List<ReserveLineItem> reserveLines = items.stream()
                 .map(i -> {
@@ -302,7 +319,7 @@ public class OrderService {
     }
 
     /**
-     * 验证字段不能为空
+     * 验证渠道行成交价快照不能为空
      */
     private void validateChannelPriceSnapshot(OrderMessage message) {
         for (OrderMessage.Line line : message.getLines()) {
@@ -313,6 +330,9 @@ public class OrderService {
         }
     }
 
+    /**
+     * 验证字段不能为空
+     */
     private void requireText(String value, String field) {
         if (value == null || value.isBlank()) {
             throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), field + " 不能为空");
@@ -333,6 +353,9 @@ public class OrderService {
                 totalPrice);
     }
 
+    /**
+     * 根据订单号查询订单详情
+     */
     public OrderDetailResponse getOrder(String orderNo) {
         OmsOrder order = findByOrderNo(orderNo);
         List<OrderItemLineResponse> items = orderItemMapper.selectList(
@@ -390,6 +413,9 @@ public class OrderService {
         return new OrderPageResponse(records, result.getTotal(), result.getCurrent(), result.getSize());
     }
 
+    /**
+     * 根据订单号查询订单
+     */
     private OmsOrder findByOrderNo(String orderNo) {
         OmsOrder order = orderMapper.selectOne(
                 new LambdaQueryWrapper<OmsOrder>().eq(OmsOrder::getOrderNo, orderNo));

@@ -74,6 +74,9 @@ public class OrderContext {
         currentState.cancel(this);
     }
 
+    /**
+     * 标记 WMS 异常
+     */
     public void markWmsExceptional() {
         if (order.getStatus() != OrderStatus.PENDING_PAYMENT
                 && order.getStatus() != OrderStatus.WMS_PROCESSING) {

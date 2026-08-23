@@ -65,6 +65,13 @@ public class OmsOrderItem extends TimeAuditEntity {
     private BigDecimal lineAmount;
 
     /**
+     * 行状态：下单创建时的默认态（未发生退款/取消）
+     */
+    public static final String STATUS_NORMAL = "NORMAL";
+    public static final String STATUS_REFUND = "REFUND";
+    public static final String STATUS_CANCEL = "CANCEL";
+
+    /**
      * 行状态：NORMAL/REFUND/CANCEL
      */
     private String itemStatus;

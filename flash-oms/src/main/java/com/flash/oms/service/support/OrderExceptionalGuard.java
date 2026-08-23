@@ -20,22 +20,22 @@ public final class OrderExceptionalGuard {
         if (order.getStatus() == OrderStatus.WMS_PROCESSING) {
             throw new BusinessException(ResultCode.ORDER_STATUS_ERROR.getCode(),
                     "[WMS预占进行中] 订单号 " + order.getOrderNo() + " 禁止执行 " + action
-                            + "，请等待预占 RPC 完成");
+                            + "，请等待预占完成");
         }
         if (order.getStatus() == OrderStatus.DELIVER_PROCESSING) {
             throw new BusinessException(ResultCode.ORDER_STATUS_ERROR.getCode(),
                     "[出库确认进行中] 订单号 " + order.getOrderNo() + " 禁止执行 " + action
-                            + "，请等待 confirm RPC 完成");
+                            + "，请等待 confirm 完成");
         }
         if (order.getStatus() == OrderStatus.WMS_EXCEPTIONAL) {
             throw new BusinessException(ResultCode.ORDER_STATUS_ERROR.getCode(),
                     "[WMS预占异常态] 订单号 " + order.getOrderNo() + " 禁止执行 " + action
-                            + "，请等待 MQ/运维触发二次预占治愈，或联系客服处理");
+                            + "请联系客服处理");
         }
         if (order.getStatus() == OrderStatus.DELIVER_EXCEPTIONAL) {
             throw new BusinessException(ResultCode.ORDER_STATUS_ERROR.getCode(),
                     "[出库确认异常态] 订单号 " + order.getOrderNo() + " 禁止执行 " + action
-                            + "，请调用出库重试（deliver）触发幂等 confirm 治愈");
+                            + "请重试");
         }
     }
 }
