@@ -43,4 +43,7 @@ public class StockAdjustRequest implements Serializable {
     @NotBlank(message = "调整原因不能为空")
     @Schema(description = "调整原因")
     private String reason;
+
+    @Schema(description = "操作人 ID；空则从 SecurityContext 解析，仍无则记 0（系统）")
+    private Long operatorId;
 }

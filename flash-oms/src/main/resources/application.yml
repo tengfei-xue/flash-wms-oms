@@ -6,6 +6,12 @@ spring:
     username: admin
     password: admin
 
+
 flash:
   security:
-    enabled: true # 启用 JWT 防护
+    resource-server-auto-configure: true
+  # MQ 审计身份透传：生产端把操作人写入 Header，消费端缝合回 SecurityContext
+  mq:
+    audit:
+      enabled: true
+

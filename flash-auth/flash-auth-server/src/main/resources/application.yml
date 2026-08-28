@@ -1,6 +1,7 @@
-
 flash:
   auth:
-    max-fail-attempts: 5  # 最大失败次数
-    lock-minutes: 5  # 锁定分钟数
+    max-fail-attempts: 5
+    lock-minutes: 5
+  security:
+    resource-server-auto-configure: false
 

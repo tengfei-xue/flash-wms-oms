@@ -33,6 +33,9 @@ public class StockReserveBatchRequest implements Serializable {
     @Schema(description = "订单头 ID")
     private Long orderId;
 
+    @Schema(description = "操作人 ID；空则 WMS 从 SecurityContext 解析，仍无则记 0（系统）")
+    private Long operatorId;
+
     @NotEmpty(message = "预占明细不能为空")
     @Valid
     @Schema(description = "预占明细行")

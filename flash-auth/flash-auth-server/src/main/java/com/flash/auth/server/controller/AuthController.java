@@ -7,9 +7,11 @@ import com.flash.auth.server.service.AuthUserService;
 import com.flash.auth.server.service.TokenBlacklistService;
 import com.flash.auth.client.constant.AuthConstants;
 import com.flash.auth.client.dto.SecurityLoginUser;
-import com.flash.common.api.dto.auth.AuthPrincipalResponse;
+import com.flash.auth.client.properties.SecurityProperties;
 import com.flash.common.api.dto.auth.InternalTokenValidateRequest;
+import com.flash.common.core.exception.BusinessException;
 import com.flash.common.core.result.Result;
+import com.flash.common.core.result.ResultCode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -22,6 +24,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
 /**
  * 认证中心接口
@@ -37,6 +42,7 @@ public class AuthController {
 
     private final AuthUserService authUserService;
     private final TokenBlacklistService tokenBlacklistService;
+    private final SecurityProperties securityProperties;
 
     @PostMapping("/login")
     @Operation(summary = "用户登录", description = "校验 sys_user，username+IP 防爆破，返回 JWT")
@@ -55,23 +61,12 @@ public class AuthController {
         }
         String token = bearerToken.substring(AuthConstants.BEARER_PREFIX.length());
         tokenBlacklistService.revoke(token);
-        return Result.success("注销成功，当前终端状态已清除");
+        return Result.success("退出登录成功");
     }
 
     @GetMapping("/me")
-    @Operation(summary = "当前登录用户")
+    @Operation(summary = "当前登录用户", description = "返回 DB 实时角色/权限快照，供前端菜单与按钮鉴权")
     public Result<UserProfileResponse> me(@AuthenticationPrincipal SecurityLoginUser loginUser) {
         return Result.success(authUserService.currentUser(loginUser));
-    }
-
-    @PostMapping("/rpc/validate")
-    @Operation(
-            summary = "微服务内网 RPC 鉴权与主体透传",
-            description = "OMS/WMS/网关内网专用。请求头必传 "
-                    + AuthConstants.HEADER_INTERNAL_RPC_SECRET
-                    + "，Body 传 accessToken。执行签名校验、黑名单、账号状态、角色 DB 快照后返回透传主体。")
-    public Result<AuthPrincipalResponse> validateForInternalRpc(
-            @Valid @RequestBody InternalTokenValidateRequest request) {
-        return Result.success(authUserService.validateTokenForInternalRpc(request.getAccessToken()));
     }
 }

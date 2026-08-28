@@ -57,6 +57,18 @@ public class AiInventoryAlert implements Serializable {
     private String riskItemsJson;
 
     /**
+     * 元数据 JSON
+     * <p>存储 AI 服务执行时的环境、配置等元数据，便于溯源与分析</p>
+     */
+    private String metaJson;
+    /**
+     * 负载 JSON
+     * <p>存储 AI 服务执行时的输入、输出等负载数据，便于溯源与分析</p>
+     */
+    private String payloadJson;
+
+
+    /**
      * 预警生成时间
      * <p>AI 服务实际完成分析的时间点，索引 (idx_generated_at)</p>
      */

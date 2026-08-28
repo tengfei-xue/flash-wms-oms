@@ -1,5 +1,6 @@
 package com.flash.oms.controller;
 
+import com.flash.auth.client.constant.PermissionExpressions;
 import com.flash.common.core.result.Result;
 import com.flash.oms.dto.CreateOrderRequest;
 import com.flash.oms.dto.CreateOrderResponse;
@@ -10,6 +11,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.Operation;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,6 +32,7 @@ public class OrderController {
     private final OrderService orderService;
 
     @PostMapping
+    @PreAuthorize(PermissionExpressions.OMS_ORDER_WRITE)
     @Operation(summary = "创建订单", description = "根据订单信息创建订单")
     public Result<CreateOrderResponse> createOrder(@Valid @RequestBody CreateOrderRequest request) {
         return Result.success(orderService.submitOrder(request));
@@ -39,6 +42,7 @@ public class OrderController {
      * 根据订单号获取订单富详情。供AI 客服使用。
      */
     @GetMapping("/{orderNo}")
+    @PreAuthorize(PermissionExpressions.OMS_ORDER_READ)
     @Operation(
             summary = "获取订单富详情",
             description = "根据订单号返回完整订单详情（含行项目、金额、仓库、状态枚举名）")
@@ -51,6 +55,7 @@ public class OrderController {
      * 仅含 orderNo、userId、status(ordinal)、totalPrice，与 common OrderDetailResponse 对齐。
      */
     @GetMapping("/{orderNo}/brief")
+    @PreAuthorize(PermissionExpressions.OMS_ORDER_READ)
     @Operation(
             summary = "获取订单瘦详情",
             description = "供 Feign/RPC 使用的精简字段；REST 主路径请用 GET /orders/{orderNo}")
@@ -63,6 +68,7 @@ public class OrderController {
      * 分页查询订单列表
      */
     @GetMapping
+    @PreAuthorize(PermissionExpressions.OMS_ORDER_READ)
     @Operation(summary = "订单列表", description = "分页查询订单列表")
     public Result<OrderPageResponse> page(
             @RequestParam(defaultValue = "1") int pageNum,

@@ -1,3 +1,5 @@
+""" WebSocket API路由，负责处理客服建议相关的WebSocket请求 """
+
 import json
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -7,7 +9,6 @@ from app.schemas.common import ApiResult
 from app.services.cs_assistant_service import generate_cs_suggestion
 
 
-""" WebSocket API路由，负责处理客服建议相关的WebSocket请求 """
 
 
 # 创建客服建议相关的WebSocket API路由,标签为websocket
@@ -40,14 +41,15 @@ async def cs_assist_ws(websocket: WebSocket):
                 # 获取订单号和投诉内容
                 order_no = payload.get("orderNo", "")
                 complaint = payload.get("complaint", "")
+                session_id = payload.get("sessionId")
                 if not order_no or not complaint:
                     await websocket.send_json(
                         ApiResult.fail(400, "orderNo 与 complaint 不能为空").model_dump()
                     )
                     continue
-                # 根据订单号和投诉内容生成客服建议
-                result = await generate_cs_suggestion(order_no, complaint)
-                # 发送生成的客服建议给客户端
+                result = await generate_cs_suggestion(
+                    order_no, complaint, session_id=session_id
+                )
                 await websocket.send_json(
                     ApiResult.ok(result.model_dump(by_alias=True)).model_dump()
                 )

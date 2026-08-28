@@ -1,2 +1,4 @@
 com.flash.auth.client.config.JwtAutoConfiguration
 com.flash.auth.client.config.InternalRpcAutoConfiguration
+com.flash.auth.client.config.MethodSecurityAutoConfiguration
+com.flash.auth.client.config.ResourceServerSecurityAutoConfiguration

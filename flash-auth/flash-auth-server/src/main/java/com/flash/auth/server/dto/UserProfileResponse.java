@@ -14,7 +14,7 @@ import java.util.List;
  */
 @Data
 @AllArgsConstructor
-@Schema(description = "用户资料")
+@Schema(description = "当前用户资料")
 public class UserProfileResponse {
 
     @Schema(description = "用户 ID")
@@ -23,6 +23,15 @@ public class UserProfileResponse {
     @Schema(description = "用户名")
     private String username;
 
-    @Schema(description = "角色编码列表")
+    @Schema(description = "昵称")
+    private String nickname;
+
+    @Schema(description = "手机号")
+    private String phone;
+
+    @Schema(description = "角色编码列表（DB 实时快照）")
     private List<String> roles;
+
+    @Schema(description = "权限编码列表（DB 实时快照）")
+    private List<String> permissions;
 }

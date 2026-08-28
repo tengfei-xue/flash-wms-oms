@@ -1,5 +1,7 @@
 package com.flash.oms.entity;
 
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.flash.common.core.data.TimeAuditEntity;
 import lombok.Data;
@@ -14,6 +16,12 @@ import java.math.BigDecimal;
 @EqualsAndHashCode(callSuper = true)
 @TableName("oms_order_delivery")
 public class OmsOrderDelivery extends TimeAuditEntity {
+
+    /**
+     * 主键（updateById 依赖此字段；缺失会导致 Invalid bound statement）
+     */
+    @TableId(type = IdType.AUTO)
+    private Long id;
 
     /**
      * 订单头ID

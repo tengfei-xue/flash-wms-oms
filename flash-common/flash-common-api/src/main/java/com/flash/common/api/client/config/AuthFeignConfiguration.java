@@ -14,9 +14,17 @@ import org.springframework.util.StringUtils;
  */
 public class AuthFeignConfiguration {
 
+    /**
+     * 内部 RPC 共享密钥请求拦截器
+     *
+     * @param internalRpcSecret 内部 RPC 共享密钥
+     * @return 内部 RPC 共享密钥请求拦截器
+     */
     @Bean
     public RequestInterceptor internalRpcSecretRequestInterceptor(
             @Value("${flash.security.internal-secret:flash-internal-rpc-shared-secret-2026-key}") String internalRpcSecret) {
+        // 如果内部 RPC 共享密钥不为空，则添加内部 RPC 共享密钥请求头
+        // template是Feign的请求模板，可以用来添加请求头、请求体等
         return template -> {
             if (StringUtils.hasText(internalRpcSecret)) {
                 template.header(InternalRpcConstants.HEADER_INTERNAL_RPC_SECRET, internalRpcSecret);

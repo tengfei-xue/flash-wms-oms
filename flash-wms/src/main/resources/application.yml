@@ -1,4 +1,4 @@
 flash:
   security:
-    enabled: true # 启用 JWT 防护
+    resource-server-auto-configure: true
 

@@ -1,10 +1,10 @@
+"""库存服务客户端"""
 from typing import Any
 
 from app.clients.base import BaseClient
 from app.core.config import settings
 from app.core.exceptions import DownstreamError
 
-"""库存服务客户端"""
 
 
 class WmsClient(BaseClient):

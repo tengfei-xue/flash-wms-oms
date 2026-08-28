@@ -1,5 +1,6 @@
 package com.flash.oms.controller;
 
+import com.flash.auth.client.constant.PermissionCodes;
 import com.flash.common.core.result.Result;
 import com.flash.oms.dto.CancelOrderRequest;
 import com.flash.oms.dto.DeliverOrderRequest;
@@ -10,6 +11,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/orders")
 @RequiredArgsConstructor
 @Tag(name = "订单动作")
+@PreAuthorize("hasAuthority('" + PermissionCodes.OMS_ORDER_WRITE + "')")
 public class OrderActionController {
 
     private final OrderActionService orderActionService;

@@ -22,3 +22,25 @@ class OmsClient(BaseClient):
         if not isinstance(data, list):
             return []
         return data
+
+    async def page_orders(
+        self,
+        *,
+        page_num: int = 1,
+        page_size: int = 50,
+        status: str | None = None,
+        warehouse_id: int | None = None,
+    ) -> dict[str, Any]:
+        from urllib.parse import urlencode
+
+        params: dict[str, str] = {
+            "pageNum": str(page_num),
+            "pageSize": str(page_size),
+        }
+        if status:
+            params["status"] = status
+        if warehouse_id is not None:
+            params["warehouseId"] = str(warehouse_id)
+        body = await self._get(f"/orders?{urlencode(params)}")
+        data = body.get("data")
+        return data if isinstance(data, dict) else {"records": [], "total": 0}

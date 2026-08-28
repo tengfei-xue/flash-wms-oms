@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * 无状态身份增强过滤器：负责将网关明文 Header 或本地 JWT 解析结果写入 {@link SecurityContextHolder}。
+ * JWT身份验证过滤器：负责将网关明文 Header 或本地 JWT 解析结果写入 {@link SecurityContextHolder}。
  * @author 薛腾飞
  * @since 1.0.0
  */
@@ -35,7 +35,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     /**
-     * 是否在 AsyncDispatcherServlet 中跳过过滤器
+     * 异步派发（如 SSE）时仍执行本过滤器，避免 SecurityContext 在 async 线程丢失身份。
+     * 返回 false = 不跳过 = 继续过滤。
      */
     @Override
     protected boolean shouldNotFilterAsyncDispatch() {
@@ -43,7 +44,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     /**
-     * 是否在 ErrorDispatcherServlet 中跳过过滤器
+     * 错误派发（如 forward 到 /error）时仍执行，保证异常链路能记录操作人。
      */
     @Override
     protected boolean shouldNotFilterErrorDispatch() {
@@ -54,72 +55,84 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
 
-        // ── 内网 RPC 绿色通道：InternalRpcSecretFilter 已验钥并注入系统主体，禁止二次覆盖 ──
+        // ── 内网 RPC 绿色通道：Servlet 层 InternalRpcSecretFilter 已验钥；SecurityContextHolderFilter 可能已清空上下文，此处需恢复 ──
         if (Boolean.TRUE.equals(request.getAttribute(AuthConstants.ATTR_INTERNAL_RPC_AUTHENTICATED))) {
-            if (log.isDebugEnabled()) {
-                log.debug("检测到内网 RPC 授信标记，跳过 JWT 外网身份解析: uri={}", request.getRequestURI());
-            }
+            restoreInternalRpcAuthentication();
             chain.doFilter(request, response);
             return;
         }
         if (SecurityContextHolder.getContext().getAuthentication() != null
                 && SecurityContextHolder.getContext().getAuthentication().getPrincipal() instanceof SecurityLoginUser existing
                 && existing.getRoles().contains(AuthConstants.ROLE_INTERNAL_RPC)) {
-            if (log.isDebugEnabled()) {
-                log.debug("SecurityContext 已存在 {} 主体，跳过 JWT 外网身份解析", AuthConstants.ROLE_INTERNAL_RPC);
-            }
             chain.doFilter(request, response);
             return;
         }
 
-        // ── 通道一：网关明文绿色通道（零 JWT 算力开销）────────────────────────
+        // 通道一：网关验签后透传的明文身份（下游不再验 JWT）
         String gatewayUserId = request.getHeader(AuthConstants.HEADER_USER_ID);
         if (StringUtils.hasText(gatewayUserId)) {
             try {
                 Long userId = Long.parseLong(gatewayUserId.trim());
-                String rolesRaw = request.getHeader(AuthConstants.HEADER_USER_ROLE);
-                List<String> roles = parseRoles(rolesRaw);
+                String username = resolveGatewayUsername(request, userId);
+                List<String> roles = parseCsv(request.getHeader(AuthConstants.HEADER_USER_ROLE));
+                List<String> permissions = parseCsv(request.getHeader(AuthConstants.HEADER_USER_PERM));
 
                 SecurityLoginUser loginUser = new SecurityLoginUser(
-                        userId, "sys_user_" + userId, roles, true);
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(loginUser, null, loginUser.getAuthorities());
-                SecurityContextHolder.getContext().setAuthentication(authentication);
-
-                if (log.isDebugEnabled()) {
-                    log.debug("网关明文身份注入成功: userId={}, roles={}", userId, roles);
-                }
+                        userId, username, roles, permissions, true);
+                SecurityContextHolder.getContext().setAuthentication(
+                        new UsernamePasswordAuthenticationToken(loginUser, null, loginUser.getAuthorities()));
                 chain.doFilter(request, response);
                 return;
             } catch (NumberFormatException ex) {
-                log.warn("网关明文 Header {} 格式非法，回退 JWT 兜底通道: value={}",
+                log.warn("网关 Header {} 格式非法，回退 JWT 兜底: value={}",
                         AuthConstants.HEADER_USER_ID, gatewayUserId);
             }
         }
 
-        // ── 通道二：本地直连 JWT 兜底通道 ─────────────────────────────────────
+        // 通道二：直连微服务时的 JWT 兜底
         String authHeader = request.getHeader(AuthConstants.HEADER_AUTHORIZATION);
         if (authHeader != null && authHeader.startsWith(AuthConstants.BEARER_PREFIX)) {
             String token = authHeader.substring(AuthConstants.BEARER_PREFIX.length());
             if (jwtSupport.validateToken(token)) {
                 SecurityLoginUser loginUser = jwtSupport.parseLoginUser(token);
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(loginUser, null, loginUser.getAuthorities());
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+                SecurityContextHolder.getContext().setAuthentication(
+                        new UsernamePasswordAuthenticationToken(loginUser, null, loginUser.getAuthorities()));
             }
         }
 
         chain.doFilter(request, response);
     }
 
-    /**
-     * 解析网关下发的逗号分隔角色列表
-     */
-    private static List<String> parseRoles(String rolesRaw) {
-        if (!StringUtils.hasText(rolesRaw)) {
+    /** Servlet 层 InternalRpcSecretFilter 写入的身份会被 SecurityContextHolderFilter 清空，须在 Security 链内恢复 */
+    private static void restoreInternalRpcAuthentication() {
+        var context = SecurityContextHolder.getContext();
+        if (context.getAuthentication() != null
+                && context.getAuthentication().getPrincipal() instanceof SecurityLoginUser existing
+                && existing.getRoles().contains(AuthConstants.ROLE_INTERNAL_RPC)) {
+            return;
+        }
+        SecurityLoginUser rpcUser = new SecurityLoginUser(
+                AuthConstants.SYSTEM_OPERATOR_ID,
+                "system_internal_rpc",
+                List.of(AuthConstants.ROLE_INTERNAL_RPC),
+                true);
+        context.setAuthentication(
+                new UsernamePasswordAuthenticationToken(rpcUser, null, rpcUser.getAuthorities()));
+    }
+
+    private String resolveGatewayUsername(HttpServletRequest request, Long userId) {
+        String gatewayUsername = request.getHeader(AuthConstants.HEADER_USER_NAME);
+        if (StringUtils.hasText(gatewayUsername)) {
+            return gatewayUsername.trim();
+        }
+        return "user_" + userId;
+    }
+
+    private static List<String> parseCsv(String raw) {
+        if (!StringUtils.hasText(raw)) {
             return List.of();
         }
-        return Arrays.stream(rolesRaw.split(","))
+        return Arrays.stream(raw.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .collect(Collectors.toList());

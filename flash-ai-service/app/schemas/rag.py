@@ -6,6 +6,7 @@ class RagSuggestRequest(BaseModel):
 
     order_no: str = Field(..., alias="orderNo", description="订单号")
     complaint: str = Field(..., description="用户投诉内容")
+    session_id: str | None = Field(None, alias="sessionId", description="多轮会话 ID")
 
 
 class OrderItemContext(BaseModel):
@@ -35,6 +36,7 @@ class Suggestion(BaseModel):
 
     user_reply: str = Field(..., alias="userReply")
     escalation_email: EscalationEmail = Field(..., alias="escalationEmail")
+    need_human_handoff: bool = Field(False, alias="needHumanHandoff")
 
 
 class RagMeta(BaseModel):
@@ -43,6 +45,8 @@ class RagMeta(BaseModel):
     data_source: str = Field(..., alias="dataSource")
     generation_source: str = Field(..., alias="generationSource")
     llm_model: str | None = Field(None, alias="llmModel")
+    prompt_version: str | None = Field(None, alias="promptVersion")
+    session_id: str | None = Field(None, alias="sessionId")
 
 
 class RagSuggestResult(BaseModel):

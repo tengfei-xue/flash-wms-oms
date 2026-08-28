@@ -1,3 +1,5 @@
+""" 基于RAG的客服建议相关API路由 """
+
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
@@ -7,7 +9,6 @@ from app.schemas.rag import RagSuggestRequest
 from app.services.cs_assistant_service import generate_cs_suggestion
 
 
-""" 基于RAG的客服建议相关API路由 """
 
 
 # 创建基于RAG的客服建议相关API路由,前缀为/api/rag，标签为rag
@@ -18,8 +19,11 @@ router = APIRouter(prefix="/api/rag", tags=["rag"])
 async def suggest(request: RagSuggestRequest):
     """ 根据订单号和投诉内容，生成客服建议 """
     try:
-        # 调用客服建议服务，生成客服建议
-        result = await generate_cs_suggestion(request.order_no, request.complaint)
+        result = await generate_cs_suggestion(
+            request.order_no,
+            request.complaint,
+            session_id=request.session_id,
+        )
     except NotFoundError:
         return JSONResponse(
             status_code=404,

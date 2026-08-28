@@ -35,6 +35,9 @@ public class TokenResponse {
     @Schema(description = "角色编码列表")
     private List<String> roles;
 
+    @Schema(description = "权限编码列表")
+    private List<String> permissions;
+
     @Schema(description = "昵称")
     private String nickname;
 }

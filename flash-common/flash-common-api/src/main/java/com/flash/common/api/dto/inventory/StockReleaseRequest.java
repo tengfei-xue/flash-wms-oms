@@ -24,4 +24,7 @@ public class StockReleaseRequest implements Serializable {
 
     @Schema(description = "释放原因，如订单取消")
     private String reason;
+
+    @Schema(description = "操作人 ID；空则 WMS 从 SecurityContext 解析，仍无则记 0（系统）")
+    private Long operatorId;
 }

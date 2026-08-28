@@ -52,7 +52,8 @@ public class StockReserveService {
         line.setSkuCode(request.getSkuCode());
         line.setQuantity(request.getQuantity());
         line.setOrderItemId(request.getOrderItemId());
-        batch.setLines(List.of(line));
+        // 必须用可变 List：batchReserve 内会对 lines 原地 sort
+        batch.setLines(new ArrayList<>(List.of(line)));
         StockReserveBatchResponse batchResult = batchReserve(batch);
         StockReserveBatchResponse.LineResult first = batchResult.getLines().get(0);
         return new StockReserveResponse(
@@ -67,7 +68,10 @@ public class StockReserveService {
     @Transactional
     public StockReserveBatchResponse batchReserve(StockReserveBatchRequest request) {
         // 按 SKU 编码升序加锁，保证并发线程对 wms_inventory 行锁顺序一致，避免死锁
-        request.getLines().sort(Comparator.comparing(ReserveLineItem::getSkuCode));
+        // 拷贝为可变列表，避免调用方传入 List.of(...) 等不可变集合时 sort 抛 UnsupportedOperationException
+        List<ReserveLineItem> lines = new ArrayList<>(request.getLines());
+        lines.sort(Comparator.comparing(ReserveLineItem::getSkuCode));
+        request.setLines(lines);
         // 首先按订单号和状态查询已存在的锁定预占记录
         List<WmsInventoryReserve> existingReserves = inventoryReserveMapper.selectList(
                 new LambdaQueryWrapper<WmsInventoryReserve>()

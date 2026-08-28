@@ -13,13 +13,13 @@ spring:
         locator:
           enabled: false  # 关闭基于注册中心的动态路由自动创建
     nacos:
-      username: nacos
-      password: Zhao991023
+      username: ${nacos_username:nacos}
+      password: ${nacos_password:nacos}
       discovery:
         metadata:
           management:
             context-path: /actuator
-        server-addr: ${nacos_host:10.104.0.111}:${nacos_port:8848}
+        server-addr: ${nacos_host:114.55.99.133}:${nacos_port:8848}
         namespace: ${nacos_namespace:9d83e58d-4e93-406c-9c9e-0c99930f7da8}
       config:
         server-addr: ${spring.cloud.nacos.discovery.server-addr}

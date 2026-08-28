@@ -38,4 +38,7 @@ public class StockInboundRequest implements Serializable {
 
     @Schema(description = "备注")
     private String remark;
+
+    @Schema(description = "操作人 ID；空则从 SecurityContext 解析，仍无则记 0（系统）")
+    private Long operatorId;
 }

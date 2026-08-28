@@ -13,7 +13,9 @@ from app.core.config import settings
 from app.core.exceptions import LlmUnavailableError
 from app.core.llm import get_llm, is_llm_configured
 from app.rag.prompts import INVENTORY_ALERT_PROMPT
+from app.repositories import alert_history_repo
 from app.schemas.alert import AlertMeta, AlertResult, RiskItem
+from app.services.alert_notify import notify_alert_webhook
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,23 @@ async def _save_latest_alert(result: AlertResult) -> None:
     )
 
 
+async def _append_alert_history(result: AlertResult) -> None:
+    """
+    追加预警历史到 MySQL 表 ai_inventory_alert。
+    与 Redis 最新缓存解耦：重启后 /history 仍可查。
+    """
+    try:
+        await alert_history_repo.insert_alert_history(result)
+    except Exception as exc:
+        # 历史落库失败不阻断主流程（最新结果已在 Redis）
+        logger.warning("预警历史落库失败（不影响 /latest）: %s", exc)
+
+
+async def list_alert_history(page: int = 1, page_size: int = 10) -> dict:
+    """分页查询 MySQL 预警历史。"""
+    return await alert_history_repo.list_alert_history(page=page, page_size=page_size)
+
+
 async def run_inventory_alert() -> AlertResult:
     """
     库存预警主流程：拉 WMS → 规则筛选 → LLM 报告 → 写入 Redis。
@@ -51,7 +70,7 @@ async def run_inventory_alert() -> AlertResult:
     # 获取LLM模型
     llm_model = settings.openai_model if is_llm_configured() else None
 
-    data_source = "wms" # 数据来源
+    data_source = "WMS" # 数据来源
     generation_source = "rules" # 生成来源,这里默认使用规则生成预警报告，如果LLM配置了，则使用LLM生成预警报告
     
     # 构建规则摘要
@@ -87,7 +106,13 @@ async def run_inventory_alert() -> AlertResult:
             generation_source=generation_source,
             llm_model=llm_model,
             rule_threshold_days=settings.alert_risk_threshold_days,
+            prompt_version=settings.alert_prompt_version,
         ),
     )
+    # 最新结果写 Redis（多节点共享）
     await _save_latest_alert(result)
+    # 历史落 MySQL（可复盘）
+    await _append_alert_history(result)
+    # 按等级推送 Webhook（未配置则跳过）
+    await notify_alert_webhook(result)
     return result

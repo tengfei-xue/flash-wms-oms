@@ -7,8 +7,10 @@ import com.flash.admin.dto.mdm.warehouse.MdmWarehouseCreateRequest;
 import com.flash.admin.dto.mdm.warehouse.MdmWarehousePageQuery;
 import com.flash.admin.dto.mdm.warehouse.MdmWarehouseUpdateRequest;
 import com.flash.admin.service.mdm.MdmWarehouseService;
+import com.flash.auth.client.constant.PermissionCodes;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,6 +36,7 @@ public class MdmWarehouseController {
      * 创建仓库
      */
     @PostMapping
+    @PreAuthorize("hasAuthority('" + PermissionCodes.MDM_WRITE + "')")
     public Result<MdmWarehouse> create(@Valid @RequestBody MdmWarehouseCreateRequest request) {
         return Result.success(mdmWarehouseService.create(request));
     }
@@ -42,6 +45,7 @@ public class MdmWarehouseController {
      * 更新仓库
      */
     @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('" + PermissionCodes.MDM_WRITE + "')")
     public Result<MdmWarehouse> update(@PathVariable Long id, @RequestBody MdmWarehouseUpdateRequest request) {
         return Result.success(mdmWarehouseService.update(id, request));
     }
@@ -50,6 +54,7 @@ public class MdmWarehouseController {
      * 删除仓库
      */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('" + PermissionCodes.MDM_WRITE + "')")
     public Result<Void> delete(@PathVariable Long id) {
         mdmWarehouseService.delete(id);
         return Result.success();
@@ -59,6 +64,7 @@ public class MdmWarehouseController {
      * 根据ID获取仓库
      */
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('" + PermissionCodes.MDM_READ + "')")
     public Result<MdmWarehouse> get(@PathVariable Long id) {
         return Result.success(mdmWarehouseService.getById(id));
     }
@@ -67,6 +73,7 @@ public class MdmWarehouseController {
      * 分页查询仓库
      */
     @GetMapping
+    @PreAuthorize("hasAuthority('" + PermissionCodes.MDM_READ + "')")
     public Result<PageResult<MdmWarehouse>> page(MdmWarehousePageQuery query) {
         return Result.success(mdmWarehouseService.page(query));
     }
@@ -75,6 +82,7 @@ public class MdmWarehouseController {
      * 获取所有启用的仓库
      */
     @GetMapping("/all")
+    @PreAuthorize("hasAuthority('" + PermissionCodes.MDM_READ + "')")
     public Result<List<MdmWarehouse>> listAllEnabled() {
         return Result.success(mdmWarehouseService.listAllEnabled());
     }

@@ -37,38 +37,61 @@ public class JwtSupport {
         if (secret == null || secret.length() < 32) {
             throw new IllegalArgumentException("flash.jwt.secret 长度至少 32 字符");
         }
+        // 使用 Hmac-SHA 算法对配置的密钥进行加密处理
         this.secretKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.expirationMs = properties.getExpirationMs();
     }
 
-    public String generateToken(Long userId, String username, List<String> roles) {
+    /**
+     * 生成 JWT
+     */
+    public String generateToken(Long userId, String username, List<String> roles, List<String> permissions) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + expirationMs);
         String rolesClaim = roles == null ? "" : String.join(",", roles);
+        String permsClaim = permissions == null ? "" : String.join(",", permissions);
         return Jwts.builder()
                 .subject(username)
                 .claim(AuthConstants.CLAIM_USER_ID, userId)
                 .claim(AuthConstants.CLAIM_ROLES, rolesClaim)
+                .claim(AuthConstants.CLAIM_PERMISSIONS, permsClaim)
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(secretKey)
                 .compact();
     }
 
+    public String generateToken(Long userId, String username, List<String> roles) {
+        return generateToken(userId, username, roles, List.of());
+    }
+
+    /**
+     * 解析 JWT 为登录用户信息
+     */
     public SecurityLoginUser parseLoginUser(String token) {
         Claims claims = parseClaims(token);
         Long userId = claims.get(AuthConstants.CLAIM_USER_ID, Long.class);
         String username = claims.getSubject();
         String rolesRaw = claims.get(AuthConstants.CLAIM_ROLES, String.class);
-        List<String> roles = rolesRaw == null || rolesRaw.isBlank()
-                ? List.of()
-                : Arrays.stream(rolesRaw.split(","))
+        String permsRaw = claims.get(AuthConstants.CLAIM_PERMISSIONS, String.class);
+        List<String> roles = parseCsvClaim(rolesRaw);
+        List<String> permissions = parseCsvClaim(permsRaw);
+        return new SecurityLoginUser(userId, username, roles, permissions, true);
+    }
+
+    private static List<String> parseCsvClaim(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(raw.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .collect(Collectors.toList());
-        return new SecurityLoginUser(userId, username, roles, true);
     }
 
+    /**
+     * 验证 JWT 是否有效
+     */
     public boolean validateToken(String token) {
         try {
             parseClaims(token);
@@ -78,6 +101,9 @@ public class JwtSupport {
         }
     }
 
+    /**
+     *  需要验证的 JWT
+     */
     public void requireValidToken(String token) {
         try {
             parseClaims(token);
@@ -90,6 +116,9 @@ public class JwtSupport {
         }
     }
 
+    /**
+     *  获取 JWT 剩余有效期（秒）
+     */
     public long getRemainingTtlSeconds(String token) {
         Claims claims = parseClaims(token);
         Date expiration = claims.getExpiration();
@@ -100,6 +129,9 @@ public class JwtSupport {
         return Math.max(remainingMs / 1000, 0);
     }
 
+    /**
+     * 解析 JWT 令牌
+     */
     private Claims parseClaims(String token) {
         return Jwts.parser()
                 .verifyWith(secretKey)

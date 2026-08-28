@@ -6,7 +6,6 @@ import com.flash.auth.server.dto.TokenResponse;
 import com.flash.auth.server.dto.UserProfileResponse;
 import com.flash.auth.server.mapper.SysUserMapper;
 import com.flash.auth.server.support.LoginAttemptGuard;
-import com.flash.common.api.dto.auth.AuthPrincipalResponse;
 import com.flash.common.core.util.ClientIpUtils;
 import com.flash.common.api.po.sys.SysUser;
 import com.flash.common.core.exception.BusinessException;
@@ -56,48 +55,24 @@ public class AuthUserService {
 
         loginAttemptGuard.onSuccess(username, clientIp);
         List<String> roles = sysUserMapper.selectRoleCodesByUserId(user.getId());
-        String token = jwtSupport.generateToken(user.getId(), user.getUsername(), roles);
+        List<String> permissions = sysUserMapper.selectPermissionCodesByUserId(user.getId());
+        String token = jwtSupport.generateToken(user.getId(), user.getUsername(), roles, permissions);
         return new TokenResponse(token, "Bearer", jwtSupport.getExpirationMs(),
-                user.getId(), user.getUsername(), roles, user.getNickname());
+                user.getId(), user.getUsername(), roles, permissions, user.getNickname());
     }
 
     public UserProfileResponse currentUser(SecurityLoginUser loginUser) {
+        SysUser user = sysUserMapper.selectById(loginUser.getUserId());
+        List<String> roles = sysUserMapper.selectRoleCodesByUserId(loginUser.getUserId());
+        List<String> permissions = sysUserMapper.selectPermissionCodesByUserId(loginUser.getUserId());
         return new UserProfileResponse(
                 loginUser.getUserId(),
                 loginUser.getUsername(),
-                loginUser.getRoles());
-    }
-
-    /**
-     * 微服务内网 RPC 鉴权：JWT 签名校验 + 黑名单 + 账号实时状态 + 角色 DB 快照透传
-     */
-    public AuthPrincipalResponse validateTokenForInternalRpc(String accessToken) {
-        String token = accessToken.trim();
-        // 验证令牌是否合法
-        jwtSupport.requireValidToken(token);
-        // 检查令牌是否在黑名单中
-        if (tokenBlacklistService.isRevoked(token)) {
-            // 如果令牌在黑名单中，则抛出异常
-            throw new BusinessException(ResultCode.TOKEN_INVALID.getCode(), "令牌已注销");
-        }
-
-        // 解析令牌中的用户信息
-        SecurityLoginUser loginUser = jwtSupport.parseLoginUser(token);
-        // 根据用户ID查询用户信息
-        SysUser user = sysUserMapper.selectById(loginUser.getUserId());
-        boolean accountActive = user != null && user.getStatus() != null && user.getStatus() == 1;
-        if (!accountActive) {
-            throw new BusinessException(ResultCode.ACCOUNT_DISABLED);
-        }
-
-        List<String> roles = sysUserMapper.selectRoleCodesByUserId(loginUser.getUserId());
-        long remainingTtlSeconds = jwtSupport.getRemainingTtlSeconds(token);
-
-        return new AuthPrincipalResponse(
-                loginUser.getUserId(),
-                loginUser.getUsername(),
+                user != null ? user.getNickname() : null,
+                user != null ? user.getPhone() : null,
                 roles,
-                remainingTtlSeconds,
-                true);
+                permissions);
     }
+
+
 }

@@ -64,6 +64,9 @@ services:
   flash-admin:
     <<: *flash-common
     container_name: flash-admin
+    environment:
+      # 容器内访问 AI：用 compose 服务名，勿用 localhost
+      FLASH_AI_BASE_URL: http://flash-ai-service:8000
     volumes:
       - ../jar/flash-admin.jar:/flash/app.jar:ro
       - ../logs/flash-admin:/logs
@@ -85,7 +88,27 @@ services:
       FLASH_WMS_BASE_URL: http://flash-wms:8083
       FLASH_INTERNAL_RPC_SECRET: flash-internal-rpc-shared-secret-2026-key
       OPENAI_API_BASE: https://api.deepseek.com
-      OPENAI_MODEL: deepseek-chat
+      OPENAI_MODEL: deepseek-v4-flash
+      # 从宿主机注入，勿把真实 key 写进仓库
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      REDIS_URL: redis://:Xtf258369..@host.docker.internal:6379/0
+      # MySQL：预警历史落库（表 ai_inventory_alert）
+      MYSQL_HOST: host.docker.internal
+      MYSQL_PORT: "3306"
+      MYSQL_USER: root
+      MYSQL_PASSWORD: "Xtf258369.."
+      MYSQL_DATABASE: flash_wms_oms
+      # Chroma：SOP 向量索引持久化目录（容器内）；主实例负责建索引
+      CHROMA_PERSIST_DIR: /app/data/chroma_sop
+      CHROMA_BUILD_ON_START: "true"
+      # 默认推到 Admin 自建接收端（raw）；改企微时覆盖 ALERT_WEBHOOK_URL + MODE=wecom
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-http://flash-admin:8084/ai/alerts/webhook}
+      ALERT_WEBHOOK_MIN_LEVEL: ${ALERT_WEBHOOK_MIN_LEVEL:-CRITICAL}
+      ALERT_WEBHOOK_MODE: ${ALERT_WEBHOOK_MODE:-raw}
+      AI_AUTH_ENABLED: "false"
+    volumes:
+      # 持久化 Chroma 索引，避免每次重建下载/重算
+      - ../flash-ai-service/data/chroma_sop:/app/data/chroma_sop
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
@@ -96,6 +119,45 @@ services:
     networks:
       flash-network:
         ipv4_address: 172.50.0.6
+
+  # ai-ha 副本：与主实例共享 Chroma volume，但不建索引（单写）
+  flash-ai-service-2:
+    build:
+      context: ../flash-ai-service
+      dockerfile: Dockerfile
+    container_name: flash-ai-service-2
+    ports:
+      - "8001:8000"
+    env_file:
+      - common.env
+    environment:
+      FLASH_OMS_BASE_URL: http://flash-oms:8082
+      FLASH_WMS_BASE_URL: http://flash-wms:8083
+      FLASH_INTERNAL_RPC_SECRET: flash-internal-rpc-shared-secret-2026-key
+      OPENAI_API_BASE: https://api.deepseek.com
+      OPENAI_MODEL: deepseek-v4-flash
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      REDIS_URL: redis://host.docker.internal:6379/0
+      MYSQL_HOST: host.docker.internal
+      MYSQL_PORT: "3306"
+      MYSQL_USER: root
+      MYSQL_PASSWORD: "Xtf258369.."
+      MYSQL_DATABASE: flash_wms_oms
+      CHROMA_PERSIST_DIR: /app/data/chroma_sop
+      # 副本只读已有索引，避免双节点交替 delete_collection
+      CHROMA_BUILD_ON_START: "false"
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-http://flash-admin:8084/ai/alerts/webhook}
+      ALERT_WEBHOOK_MIN_LEVEL: ${ALERT_WEBHOOK_MIN_LEVEL:-CRITICAL}
+      ALERT_WEBHOOK_MODE: ${ALERT_WEBHOOK_MODE:-raw}
+      AI_AUTH_ENABLED: "false"
+    volumes:
+      - ../flash-ai-service/data/chroma_sop:/app/data/chroma_sop
+    restart: unless-stopped
+    profiles:
+      - ai-ha
+    networks:
+      flash-network:
+        ipv4_address: 172.50.0.8
 
 # 划分独立私有桥接网段
 networks:

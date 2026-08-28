@@ -1,4 +1,6 @@
 flash:
+  ai:
+    # flash-ai-service 根地址（Admin 只读代理）
+    base-url: ${FLASH_AI_BASE_URL:http://localhost:8000}
   security:
-    enabled: true # 启用安全防护
-
+    resource-server-auto-configure: true

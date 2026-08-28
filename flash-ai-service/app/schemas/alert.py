@@ -14,6 +14,7 @@ class RiskItem(BaseModel):
     days_to_stockout: float = Field(..., alias="daysToStockout")
     risk_level: str = Field(..., alias="riskLevel")
     reason: str | None = Field(None, alias="reason")
+    safety_stock: int = Field(0, alias="safetyStock")
 
 
 class AlertMeta(BaseModel):
@@ -25,13 +26,20 @@ class AlertMeta(BaseModel):
     generation_source: str = Field(..., alias="generationSource")
     llm_model: str | None = Field(None, alias="llmModel")
     rule_threshold_days: int = Field(..., alias="ruleThresholdDays")
+    prompt_version: str | None = Field(None, alias="promptVersion")
 
 
 class AlertResult(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
+    """预警结果"""
 
+    model_config = ConfigDict(populate_by_name=True)
+    # 生成时间
     generated_at: str = Field(..., alias="generatedAt")
+    # 预警等级
     level: str
+    # 预警摘要
     summary: str
+    # 预警详情
     items: list[RiskItem]
+    # 预警元数据
     meta: AlertMeta

@@ -1,10 +1,3 @@
--- Flash WMS-OMS 企业级核心 schema（18 张表）
--- 字符集：utf8mb4 | 引擎：InnoDB | 命名：小写+下划线
---
--- 使用方式：
---   1) 全新环境：docker compose up -d（自动执行本脚本）
---   2) 已有旧版 3 表结构：先备份，再执行 migrate-legacy-to-v2.sql
---   3) 本地手动：mysql -uroot -p < docker/mysql/init.sql
 
 CREATE DATABASE IF NOT EXISTS flash_wms_oms DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE flash_wms_oms;
@@ -14,6 +7,8 @@ SET FOREIGN_KEY_CHECKS = 0;
 
 -- ==================== 系统权限 sys_ ====================
 
+DROP TABLE IF EXISTS sys_role_permission;
+DROP TABLE IF EXISTS sys_permission;
 DROP TABLE IF EXISTS sys_user_role;
 DROP TABLE IF EXISTS sys_role;
 DROP TABLE IF EXISTS sys_user;
@@ -59,6 +54,30 @@ CREATE TABLE sys_user_role (
     UNIQUE KEY uk_user_role (user_id, role_id),
     KEY idx_role_id (role_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户角色关联表';
+
+CREATE TABLE sys_permission (
+    id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    perm_code       VARCHAR(64)  NOT NULL COMMENT '权限编码，如 oms:order:read',
+    perm_name       VARCHAR(64)  NOT NULL COMMENT '权限名称',
+    resource_type   VARCHAR(32)  NULL COMMENT '资源类型：API/MENU/BUTTON',
+    status          TINYINT      NOT NULL DEFAULT 1 COMMENT '状态：1启用 0禁用',
+    remark          VARCHAR(256) NULL COMMENT '备注',
+    create_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    update_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    deleted         TINYINT      NOT NULL DEFAULT 0 COMMENT '逻辑删除：0否 1是',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_perm_code (perm_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统权限表';
+
+CREATE TABLE sys_role_permission (
+    id              BIGINT   NOT NULL AUTO_INCREMENT COMMENT '主键',
+    role_id         BIGINT   NOT NULL COMMENT '角色ID',
+    permission_id   BIGINT   NOT NULL COMMENT '权限ID',
+    create_time     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_role_permission (role_id, permission_id),
+    KEY idx_permission_id (permission_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色权限关联表';
 
 -- ==================== 主数据 mdm_ ====================
 
@@ -357,6 +376,8 @@ CREATE TABLE ai_inventory_alert (
     alert_level     VARCHAR(16)  NOT NULL COMMENT '预警级别：INFO/WARNING/CRITICAL',
     summary         TEXT         NOT NULL COMMENT '预警摘要',
     risk_items_json JSON         NULL COMMENT '风险SKU列表JSON',
+    meta_json       JSON         NULL COMMENT '预警元数据JSON（dataSource/generationSource等）',
+    payload_json    JSON         NULL COMMENT '完整预警响应JSON，供 /history 直接反序列化',
     generated_at    DATETIME     NOT NULL COMMENT '生成时间',
     create_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     PRIMARY KEY (id),
@@ -370,7 +391,7 @@ CREATE TABLE ai_cs_suggestion_log (
     complaint           VARCHAR(512) NOT NULL COMMENT '用户投诉内容',
     suggestion          TEXT         NOT NULL COMMENT '推荐话术',
     referenced_sops     VARCHAR(512) NULL COMMENT '引用SOP标题，逗号分隔',
-    source              VARCHAR(16)  NOT NULL DEFAULT 'mock' COMMENT '来源：llm/mock',
+    source              VARCHAR(16)  NOT NULL DEFAULT 'rules' COMMENT '来源：llm/rules',
     create_time         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     PRIMARY KEY (id),
     KEY idx_order_no (order_no),
@@ -394,6 +415,35 @@ ON DUPLICATE KEY UPDATE role_name = VALUES(role_name);
 
 INSERT INTO sys_user_role (user_id, role_id) VALUES (1, 1)
 ON DUPLICATE KEY UPDATE user_id = VALUES(user_id);
+
+INSERT INTO sys_permission (id, perm_code, perm_name, resource_type, status) VALUES
+(1, 'sys:user:read', '用户查询', 'API', 1),
+(2, 'sys:user:write', '用户维护', 'API', 1),
+(3, 'sys:role:read', '角色查询', 'API', 1),
+(4, 'sys:role:write', '角色维护', 'API', 1),
+(5, 'sys:permission:read', '权限查询', 'API', 1),
+(6, 'sys:permission:assign', '权限分配', 'API', 1),
+(7, 'oms:order:read', '订单查询', 'API', 1),
+(8, 'oms:order:write', '订单操作', 'API', 1),
+(9, 'wms:inventory:read', '库存查询', 'API', 1),
+(10, 'wms:inventory:write', '库存操作', 'API', 1),
+(11, 'mdm:read', '主数据查询', 'API', 1),
+(12, 'mdm:write', '主数据维护', 'API', 1),
+(13, 'sys:user-role:assign', '用户角色分配', 'API', 1),
+(14, 'admin:ai:read', 'AI能力查询', 'API', 1)
+ON DUPLICATE KEY UPDATE perm_name = VALUES(perm_name);
+
+INSERT INTO sys_role_permission (role_id, permission_id)
+SELECT 1, id FROM sys_permission
+ON DUPLICATE KEY UPDATE role_id = VALUES(role_id);
+
+INSERT INTO sys_role_permission (role_id, permission_id)
+SELECT 2, id FROM sys_permission WHERE perm_code LIKE 'wms:%' OR perm_code = 'mdm:read'
+ON DUPLICATE KEY UPDATE role_id = VALUES(role_id);
+
+INSERT INTO sys_role_permission (role_id, permission_id)
+SELECT 3, id FROM sys_permission WHERE perm_code LIKE 'oms:%' OR perm_code = 'mdm:read'
+ON DUPLICATE KEY UPDATE role_id = VALUES(role_id);
 
 INSERT INTO mdm_channel (id, channel_code, channel_name, status) VALUES
 (1, 'MEITUAN', '美团闪购', 1),

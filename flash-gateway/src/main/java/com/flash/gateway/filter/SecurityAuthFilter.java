@@ -106,6 +106,9 @@ public class SecurityAuthFilter implements GlobalFilter, Ordered {
         String userRole = loginUser.getRoles().isEmpty()
                 ? ""
                 : String.join(",", loginUser.getRoles());
+        String userPerm = loginUser.getPermissions().isEmpty()
+                ? ""
+                : String.join(",", loginUser.getPermissions());
 
         // 剥离原始 JWT，注入明文身份 Header，下游微服务无需重复验签
         ServerHttpRequest mutatedRequest = exchange.getRequest().mutate()
@@ -114,7 +117,9 @@ public class SecurityAuthFilter implements GlobalFilter, Ordered {
                     headers.remove(HttpHeaders.AUTHORIZATION);
                     // 注入明文身份 Header
                     headers.set(AuthConstants.HEADER_USER_ID, userId);
+                    headers.set(AuthConstants.HEADER_USER_NAME, loginUser.getUsername());
                     headers.set(AuthConstants.HEADER_USER_ROLE, userRole);
+                    headers.set(AuthConstants.HEADER_USER_PERM, userPerm);
                 })
                 .build();
 

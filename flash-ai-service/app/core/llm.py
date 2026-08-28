@@ -19,4 +19,5 @@ def get_llm() -> ChatOpenAI:
         model=settings.openai_model,
         temperature=0.3,
         timeout=settings.llm_timeout_seconds,
+        max_retries=1, # 最大重试次数
     )

@@ -5,7 +5,6 @@ import com.flash.auth.client.handler.RestAccessDeniedHandler;
 import com.flash.auth.client.handler.RestAuthenticationEntryPoint;
 import com.flash.auth.server.filter.TokenBlacklistFilter;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -18,10 +17,8 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * 认证中心安全配置：登录/健康检查放行，其余需 JWT；注销黑名单优先于 JWT 解析
- *
- * @author 薛腾飞
- * @since 1.0.0
+ * 认证中心安全配置：登录/健康检查放行，其余需 JWT；注销黑名单优先于 JWT 解析。
+ * 与 OMS/WMS/Admin 不同：本服务负责签发 Token，且有 TokenBlacklistFilter。
  */
 @Configuration
 @EnableWebSecurity
@@ -46,11 +43,11 @@ public class SecurityConfig {
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/auth/login", "/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/auth/rpc/**").permitAll()
+                        .requestMatchers("/auth/login", "/actuator/health",
+                                "/v3/api-docs/**", "/swagger-ui/**", "/auth/rpc/**").permitAll()
                         .anyRequest().authenticated())
-                // 添加自定义过滤器
-                .addFilterBefore(tokenBlacklistFilter, UsernamePasswordAuthenticationFilter.class) // 添加黑名单过滤器
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class); // 添加 JWT 认证过滤器
+                .addFilterBefore(tokenBlacklistFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 }

@@ -19,8 +19,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 public interface OrderClient {
 
     /**
-     * 按订单号查询订单详情
+     * 按订单号查询订单瘦详情（供 RPC）。
+     * 路径为 GET /{orderNo}/brief；REST 主路径 GET /{orderNo} 返回富详情，二者勿混用。
      */
-    @GetMapping("/{orderNo}")
+    @GetMapping("/{orderNo}/brief")
     Result<OrderDetailResponse> getOrderDetail(@PathVariable("orderNo") String orderNo);
 }

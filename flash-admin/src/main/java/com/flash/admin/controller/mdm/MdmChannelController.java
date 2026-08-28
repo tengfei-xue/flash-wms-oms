@@ -7,8 +7,10 @@ import com.flash.admin.dto.mdm.channel.MdmChannelCreateRequest;
 import com.flash.admin.dto.mdm.channel.MdmChannelPageQuery;
 import com.flash.admin.dto.mdm.channel.MdmChannelUpdateRequest;
 import com.flash.admin.service.mdm.MdmChannelService;
+import com.flash.auth.client.constant.PermissionCodes;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,6 +34,7 @@ public class MdmChannelController {
      * 创建渠道
      */
     @PostMapping
+    @PreAuthorize("hasAuthority('" + PermissionCodes.MDM_WRITE + "')")
     public Result<MdmChannel> create(@Valid @RequestBody MdmChannelCreateRequest request) {
         return Result.success(mdmChannelService.create(request));
     }
@@ -40,6 +43,7 @@ public class MdmChannelController {
      * 更新渠道
      */
     @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('" + PermissionCodes.MDM_WRITE + "')")
     public Result<MdmChannel> update(@PathVariable Long id, @RequestBody MdmChannelUpdateRequest request) {
         return Result.success(mdmChannelService.update(id, request));
     }
@@ -48,6 +52,7 @@ public class MdmChannelController {
      * 删除渠道
      */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('" + PermissionCodes.MDM_WRITE + "')")
     public Result<Void> delete(@PathVariable Long id) {
         mdmChannelService.delete(id);
         return Result.success();
@@ -57,6 +62,7 @@ public class MdmChannelController {
      * 根据ID获取渠道
      */
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('" + PermissionCodes.MDM_READ + "')")
     public Result<MdmChannel> get(@PathVariable Long id) {
         return Result.success(mdmChannelService.getById(id));
     }
@@ -65,6 +71,7 @@ public class MdmChannelController {
      * 分页查询渠道
      */
     @GetMapping
+    @PreAuthorize("hasAuthority('" + PermissionCodes.MDM_READ + "')")
     public Result<PageResult<MdmChannel>> page(MdmChannelPageQuery query) {
         return Result.success(mdmChannelService.page(query));
     }

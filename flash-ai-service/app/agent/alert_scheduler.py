@@ -1,3 +1,7 @@
+""" 预警调度器，负责定期执行库存预警任务 """
+
+
+
 import logging
 import uuid
 
@@ -7,10 +11,6 @@ from app.clients.redis_client import get_redis
 from app.core.config import settings
 from app.core.exceptions import DownstreamError
 from app.services.alert_service import run_inventory_alert
-
-
-""" 预警调度器，负责定期执行库存预警任务 """
-
 
 
 logger = logging.getLogger(__name__)
@@ -34,7 +34,9 @@ class AlertLockNotAcquired(Exception):
 
 async def acquire_alert_lock() -> str | None:
     """尝试获取预警锁，成功返回 owner token，失败返回 None。"""
+    # 生成一个随机的 token，用于标识当前节点
     token = str(uuid.uuid4())
+    # 尝试获取锁
     acquired = await get_redis().set(
         settings.alert_lock_key,
         token,
@@ -54,7 +56,7 @@ async def release_alert_lock(token: str) -> None:
 
 async def run_inventory_alert_with_lock(*, wait_for_result: bool = False):
     """
-    带分布式锁执行预警。
+    带分布式锁执行库存预警。
     wait_for_result=True 时（HTTP 触发）：抢不到锁则抛 AlertLockNotAcquired。
     wait_for_result=False 时（定时/启动）：抢不到锁则跳过并打日志。
     """
@@ -78,6 +80,7 @@ async def run_inventory_alert_with_lock(*, wait_for_result: bool = False):
 
 def start_alert_scheduler() -> None:
     """启动预警调度器"""
+
     # 计算预警锁过期时间（分钟）
     lock_ttl_min = settings.alert_lock_ttl_seconds / 60
     # 如果预警调度间隔时间小于预警锁过期时间，则警告
