@@ -25,14 +25,14 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 60.0# LLM 超时秒数
 
     # Redis（有密码时形如 redis://:123456@主机:6379/0）
-    redis_url: str = "redis://:Xtf258369..@114.55.99.133:6379/0"# Redis URL
+    redis_url: str = "redis://:Xtf258369..@10.104.0.111:6379/8"# Redis URL
     alert_lock_key: str = "flash:ai:alert:lock"# 预警锁键
     alert_lock_ttl_seconds: int = 300# 预警锁 TTL 秒数
     alert_cache_key: str = "flash:ai:alert:latest"# 预警缓存键（仅最新一条）
     alert_cache_ttl_seconds: int = 3600# 预警缓存 TTL 秒数
 
     # MySQL：预警历史落库（表 ai_inventory_alert）
-    mysql_host: str = "114.55.99.133"# MySQL 主机
+    mysql_host: str = "10.104.0.111"# MySQL 主机
     mysql_port: int = 3306# MySQL 端口
     mysql_user: str = "root"# MySQL 用户
     mysql_password: str = "Xtf258369.."# MySQL 密码（与当前服务器一致；生产请改环境变量）

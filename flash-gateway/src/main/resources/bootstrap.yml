@@ -7,6 +7,13 @@ spring:
   #环境 dev|test|prod
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
+  # Gateway 只需 Redis（注销黑名单），不引入 datasource.yaml / MySQL
+  data:
+    redis:
+      host: ${REDIS_HOST:flash-redis}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:Xtf258369..}
+      database: ${REDIS_DATABASE:8}
   cloud:
     gateway:
       discovery:
@@ -19,7 +26,7 @@ spring:
         metadata:
           management:
             context-path: /actuator
-        server-addr: ${nacos_host:114.55.99.133}:${nacos_port:8848}
+        server-addr: ${nacos_host:10.104.0.111}:${nacos_port:8848}
         namespace: ${nacos_namespace:9d83e58d-4e93-406c-9c9e-0c99930f7da8}
       config:
         server-addr: ${spring.cloud.nacos.discovery.server-addr}
@@ -30,7 +37,6 @@ spring:
           - data-id: common.yaml
             group: ${spring.cloud.nacos.config.group}
             refresh: true
-
 
 flash:
   jwt:

@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+data/chroma_sop/
+.pytest_cache/
+.mypy_cache/
+.git/
+*.md
+tests/

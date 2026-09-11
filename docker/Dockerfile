@@ -1,43 +1,23 @@
-# 使用稳定的 JDK 17 官方发行版作为基础镜像
-FROM eclipse-temurin:17-jdk-jammy
+# Java 业务服务共用运行镜像（Gateway / Auth / OMS / WMS / Admin）
+# 说明：服务器外网拉镜像/apt 不可用时，依赖本机已有 eclipse-temurin:17-jre
+# （可先执行: docker tag eclipse-temurin:17-jre eclipse-temurin:17-jre-jammy）
+FROM eclipse-temurin:17-jre-jammy
 
-# 镜像维护人
 LABEL maintainer="Tengfei-Xue"
+LABEL project="flash-wms-oms"
 
-# 时区配置
-RUN ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
+# 不在构建期 apt-get（外网 TLS/代理异常时会失败）；本机 temurin 镜像已含 ps/curl
+ENV LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    TZ=Asia/Shanghai \
+    JAVA_OPTS="-Xms256M -Xmx512M"
+
+WORKDIR /flash
+RUN mkdir -p /logs \
+    && ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
     && echo 'Asia/Shanghai' >/etc/timezone
 
-# 安装字体缓存、locale 与健康检查所需工具
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends fontconfig locales procps \
-    && rm -rf /var/lib/apt/lists/*
-
-# 生成中文 UTF-8 locale
-RUN locale-gen zh_CN.UTF-8
-
-# 设置字体权限并刷新缓存
-RUN chmod 644 /usr/share/fonts/simsun/SIMSUN.TTC \
-    && fc-cache -fv
-
-# 设置字符编码环境变量
-ENV LANG="zh_CN.UTF-8" \
-    LANGUAGE="zh_CN:zh" \
-    LC_ALL="zh_CN.UTF-8"
-
-# 应用工作目录
-WORKDIR /flash
-
-# 创建内部日志目录
-RUN mkdir -p /logs
-
-# 健康检查：确认 Java 进程已正常启动
-HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 \
     CMD ps -ef | grep '[j]ava' >/dev/null || exit 1
 
-# 容器启动命令
-ENTRYPOINT ["java", "-server", "-Xms512M", "-Xmx1024M", \
-           "-Duser.timezone=Asia/Shanghai", \
-           "-Dfile.encoding=UTF-8", \
-           "-Dsun.java2d.fontpath=/usr/share/fonts/simsun:/usr/share/fonts", \
-           "-jar", "/flash/app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java -server $JAVA_OPTS -Duser.timezone=Asia/Shanghai -Dfile.encoding=UTF-8 -jar /flash/app.jar"]
