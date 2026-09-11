@@ -1,5 +1,6 @@
 package com.flash.auth.server.service;
 
+import com.flash.auth.client.constant.AuthConstants;
 import com.flash.auth.client.utils.JwtSupport;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -18,8 +19,6 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class TokenBlacklistService {
 
-    private static final String BLACKLIST_PREFIX = "auth:blacklist:";
-
     private final StringRedisTemplate redisTemplate;
     private final JwtSupport jwtSupport;
 
@@ -30,7 +29,11 @@ public class TokenBlacklistService {
         String normalized = token.trim();
         long ttlSeconds = jwtSupport.getRemainingTtlSeconds(normalized);
         if (ttlSeconds > 0) {
-            redisTemplate.opsForValue().set(BLACKLIST_PREFIX + normalized, "revoked", ttlSeconds, TimeUnit.SECONDS);
+            redisTemplate.opsForValue().set(
+                    AuthConstants.TOKEN_BLACKLIST_KEY_PREFIX + normalized,
+                    "revoked",
+                    ttlSeconds,
+                    TimeUnit.SECONDS);
         }
     }
 
@@ -38,6 +41,7 @@ public class TokenBlacklistService {
         if (!StringUtils.hasText(token)) {
             return false;
         }
-        return Boolean.TRUE.equals(redisTemplate.hasKey(BLACKLIST_PREFIX + token.trim()));
+        return Boolean.TRUE.equals(
+                redisTemplate.hasKey(AuthConstants.TOKEN_BLACKLIST_KEY_PREFIX + token.trim()));
     }
 }

@@ -12,6 +12,7 @@ import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -29,12 +30,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * 网关层全局安全过滤器
- * <p>
- * <b>在网关边界完成一次 JWT 非对称验签与身份清洗</b>，向下游 OMS / WMS / Admin 透传
- * 轻量级明文 Header，实现全网算力减负，同时绝对封锁外网对 {@code /internal/} 内网 RPC 路径的渗透。
- * </p>
- *
+ * 网关层全局安全过滤器：边界 JWT 验签 + 注销黑名单校验 + 身份 Header 透传。
  *
  * @author 薛腾飞
  * @since 1.0.0
@@ -60,13 +56,16 @@ public class SecurityAuthFilter implements GlobalFilter, Ordered {
      * 启动时预编译的白名单 PathPattern 列表，避免 filter 热路径重复 parse
      */
     private final List<PathPattern> whitelistPatterns;
-
     private final ObjectMapper objectMapper;
     private final JwtSupport jwtSupport;
+    private final ReactiveStringRedisTemplate redisTemplate;
 
-    public SecurityAuthFilter(ObjectMapper objectMapper, JwtSupport jwtSupport) {
+    public SecurityAuthFilter(ObjectMapper objectMapper,
+                              JwtSupport jwtSupport,
+                              ReactiveStringRedisTemplate redisTemplate) {
         this.objectMapper = objectMapper;
         this.jwtSupport = jwtSupport;
+        this.redisTemplate = redisTemplate;
         this.whitelistPatterns = List.of(WHITELIST).stream()
                 .map(pathParser::parse)
                 .collect(Collectors.toUnmodifiableList());
@@ -89,7 +88,7 @@ public class SecurityAuthFilter implements GlobalFilter, Ordered {
             return writeJsonResponse(exchange, HttpStatus.UNAUTHORIZED, Result.error(ResultCode.UNAUTHORIZED));
         }
 
-        String token = authorization.substring(AuthConstants.BEARER_PREFIX.length());
+        String token = authorization.substring(AuthConstants.BEARER_PREFIX.length()).trim();
         SecurityLoginUser loginUser;
         try {
             // 真实 HMAC 验签：伪造、篡改、过期 Token 均抛出 BusinessException
@@ -102,6 +101,25 @@ public class SecurityAuthFilter implements GlobalFilter, Ordered {
             return writeJsonResponse(exchange, HttpStatus.UNAUTHORIZED, Result.error(ResultCode.UNAUTHORIZED));
         }
 
+        // 注销黑名单：必须在网关拦截，否则下游仅靠明文身份 Header 会绕过失效
+        return redisTemplate.hasKey(AuthConstants.TOKEN_BLACKLIST_KEY_PREFIX + token)
+                .defaultIfEmpty(false)
+                .flatMap(revoked -> {
+                    if (Boolean.TRUE.equals(revoked)) {
+                        return writeJsonResponse(exchange, HttpStatus.UNAUTHORIZED,
+                                Result.error(ResultCode.TOKEN_INVALID));
+                    }
+                    return forwardWithIdentity(exchange, chain, token, loginUser);
+                });
+    }
+
+    /**
+     * 明文 Header 透传：供 auth-server 注销写入黑名单 / 本地黑名单过滤器使用
+     */
+    private Mono<Void> forwardWithIdentity(ServerWebExchange exchange,
+                                           GatewayFilterChain chain,
+                                           String token,
+                                           SecurityLoginUser loginUser) {
         String userId = String.valueOf(loginUser.getUserId());
         String userRole = loginUser.getRoles().isEmpty()
                 ? ""
@@ -115,7 +133,8 @@ public class SecurityAuthFilter implements GlobalFilter, Ordered {
                 .headers(headers -> {
                     // 剥离原始 JWT
                     headers.remove(HttpHeaders.AUTHORIZATION);
-                    // 注入明文身份 Header
+                    // 供 auth-server 注销写入黑名单 / 本地黑名单过滤器使用
+                    headers.set(AuthConstants.HEADER_ACCESS_TOKEN, token);
                     headers.set(AuthConstants.HEADER_USER_ID, userId);
                     headers.set(AuthConstants.HEADER_USER_NAME, loginUser.getUsername());
                     headers.set(AuthConstants.HEADER_USER_ROLE, userRole);

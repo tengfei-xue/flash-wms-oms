@@ -54,12 +54,10 @@ public class AuthController {
     @PostMapping("/logout")
     @Operation(summary = "注销登录", description = "将当前 Token 写入 Redis 黑名单直至自然过期")
     public Result<String> logout(HttpServletRequest request) {
-        // 获取请求头中的 Token
-        String bearerToken = request.getHeader(AuthConstants.HEADER_AUTHORIZATION);
-        if (!StringUtils.hasText(bearerToken) || !bearerToken.startsWith(AuthConstants.BEARER_PREFIX)) {
+        String token = resolveAccessToken(request);
+        if (!StringUtils.hasText(token)) {
             return Result.success("当前未登录");
         }
-        String token = bearerToken.substring(AuthConstants.BEARER_PREFIX.length());
         tokenBlacklistService.revoke(token);
         return Result.success("退出登录成功");
     }
@@ -68,5 +66,17 @@ public class AuthController {
     @Operation(summary = "当前登录用户", description = "返回 DB 实时角色/权限快照，供前端菜单与按钮鉴权")
     public Result<UserProfileResponse> me(@AuthenticationPrincipal SecurityLoginUser loginUser) {
         return Result.success(authUserService.currentUser(loginUser));
+    }
+
+    /**
+     * 直连：Authorization Bearer；经网关：X-Flash-Access-Token（网关会剥离 Authorization）。
+     */
+    private static String resolveAccessToken(HttpServletRequest request) {
+        String authHeader = request.getHeader(AuthConstants.HEADER_AUTHORIZATION);
+        if (StringUtils.hasText(authHeader) && authHeader.startsWith(AuthConstants.BEARER_PREFIX)) {
+            return authHeader.substring(AuthConstants.BEARER_PREFIX.length()).trim();
+        }
+        String forwarded = request.getHeader(AuthConstants.HEADER_ACCESS_TOKEN);
+        return StringUtils.hasText(forwarded) ? forwarded.trim() : null;
     }
 }

@@ -10,6 +10,13 @@ public final class AuthConstants {
 
     public static final String BEARER_PREFIX = "Bearer ";
     public static final String HEADER_AUTHORIZATION = "Authorization";
+    /**
+     * 网关剥离 Authorization 后，向认证中心透传的原始 JWT（仅内网使用）。
+     * 用于注销写入黑名单，以及 auth-server 侧黑名单校验。
+     */
+    public static final String HEADER_ACCESS_TOKEN = "X-Flash-Access-Token";
+    /** Redis 注销黑名单 key 前缀（Gateway / Auth 共用） */
+    public static final String TOKEN_BLACKLIST_KEY_PREFIX = "auth:blacklist:";
     /** 网关验签后向下游透传的真实用户 ID（明文，全网只做一次 JWT 解密） */
     public static final String HEADER_USER_ID = "X-User-Id";
     /** 网关验签后向下游透传的真实角色列表（明文，多角色逗号分隔） */

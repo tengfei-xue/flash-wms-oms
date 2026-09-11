@@ -19,7 +19,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Token 黑名单过滤器：注销后的 JWT 立即失效
+ * Token 黑名单过滤器：注销后的 JWT 立即失效。
+ * 兼容直连（Authorization）与经网关（X-Flash-Access-Token）两种来源。
  *
  * @author 薛腾飞
  * @since 1.0.0
@@ -34,7 +35,7 @@ public class TokenBlacklistFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String token = resolveBearerToken(request);
+        String token = resolveAccessToken(request);
         if (StringUtils.hasText(token) && tokenBlacklistService.isRevoked(token)) {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setCharacterEncoding(StandardCharsets.UTF_8.name());
@@ -46,12 +47,16 @@ public class TokenBlacklistFilter extends OncePerRequestFilter {
     }
 
     /**
-     * 从请求头中解析出 token
+     * 优先 Authorization Bearer；网关剥离后回退 X-Flash-Access-Token。
      */
-    private String resolveBearerToken(HttpServletRequest request) {
+    static String resolveAccessToken(HttpServletRequest request) {
         String authHeader = request.getHeader(AuthConstants.HEADER_AUTHORIZATION);
         if (authHeader != null && authHeader.startsWith(AuthConstants.BEARER_PREFIX)) {
-            return authHeader.substring(AuthConstants.BEARER_PREFIX.length());
+            return authHeader.substring(AuthConstants.BEARER_PREFIX.length()).trim();
+        }
+        String forwarded = request.getHeader(AuthConstants.HEADER_ACCESS_TOKEN);
+        if (StringUtils.hasText(forwarded)) {
+            return forwarded.trim();
         }
         return null;
     }
