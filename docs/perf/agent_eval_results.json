@@ -1,0 +1,56 @@
+{
+  "meta": {
+    "base": "http://127.0.0.1:8010",
+    "rounds": 3
+  },
+  "decision": {
+    "rounds": 3,
+    "totalDecisions": 90,
+    "validDecisions": 90,
+    "validRate": 100.0,
+    "avgLlmSteps": 1.0
+  },
+  "execution": {
+    "detected": 30,
+    "executed": 30,
+    "success": 23,
+    "failed": 0,
+    "releasedQty": 23,
+    "llmSteps": 1,
+    "wallMs": 52527.01,
+    "successRate": 76.67
+  },
+  "statsBefore": {
+    "windowHours": 24,
+    "totalActions": 90,
+    "success": 57,
+    "failed": 0,
+    "skipped": 33,
+    "byRiskLevel": {
+      "L1_AUTO": 58,
+      "L3_MANUAL": 32
+    },
+    "releasedQty": 57,
+    "autoSuccessRate": 63.33,
+    "manualInterventionRate": 35.56
+  },
+  "statsAfter": {
+    "windowHours": 24,
+    "totalActions": 120,
+    "success": 80,
+    "failed": 0,
+    "skipped": 40,
+    "byRiskLevel": {
+      "L1_AUTO": 88,
+      "L3_MANUAL": 32
+    },
+    "releasedQty": 80,
+    "autoSuccessRate": 66.67,
+    "manualInterventionRate": 26.67
+  },
+  "idempotent": {
+    "detected": 30,
+    "executed": 30,
+    "note": "已处置订单不再被检测为卡点，不会重复释放"
+  }
+}

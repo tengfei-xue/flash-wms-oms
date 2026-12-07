@@ -1,0 +1,28 @@
+{
+  "scenario": "oms_async_order",
+  "params": {
+    "concurrency": 50,
+    "loops": 4,
+    "sku": "SKU002"
+  },
+  "total": 200,
+  "accepted": 200,
+  "codes": {
+    "200": 200
+  },
+  "acceptWindowSeconds": 0.284,
+  "acceptQps": 705.29,
+  "latencyMs": {
+    "min": 18.14,
+    "avg": 63.25,
+    "p50": 53.66,
+    "p95": 128.54,
+    "p99": 156.46,
+    "max": 157.85
+  },
+  "orderNoSample": [
+    "ORD06FABC2FB8C74015",
+    "ORD31A997198790467D",
+    "ORDDA4544A52A754673"
+  ]
+}

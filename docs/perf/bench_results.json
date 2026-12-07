@@ -1,0 +1,493 @@
+{
+  "meta": {
+    "base": "http://10.104.0.111:18080",
+    "initialForCorrectness": 100,
+    "note": "本机→远端服务器网络压测，含网络 RTT"
+  },
+  "correctness": [
+    {
+      "total": 50,
+      "ok": 50,
+      "notEnough": 0,
+      "idempotentSkip": 0,
+      "httpError": 0,
+      "bizError": 0,
+      "successRate": 100.0,
+      "wallSeconds": 0.761,
+      "qps": 65.71,
+      "latencyMs": {
+        "min": 51.76,
+        "avg": 413.0,
+        "p50": 407.2,
+        "p90": 685.38,
+        "p95": 724.09,
+        "p99": 750.81,
+        "max": 750.81
+      },
+      "errorSamples": [],
+      "scenario": "correctness",
+      "params": {
+        "concurrency": 50,
+        "initialAvailable": 100,
+        "qtyPerRequest": 1,
+        "warehouseId": 1,
+        "skuCode": "SKU001"
+      },
+      "passed": true,
+      "oversell": 0,
+      "dbVerify": {
+        "label": "correctness-50",
+        "physical": 100,
+        "locked": 50,
+        "available": 50,
+        "balanceOk": true,
+        "lockedSum": 50,
+        "noOversell": true
+      }
+    },
+    {
+      "total": 100,
+      "ok": 100,
+      "notEnough": 0,
+      "idempotentSkip": 0,
+      "httpError": 0,
+      "bizError": 0,
+      "successRate": 100.0,
+      "wallSeconds": 1.469,
+      "qps": 68.05,
+      "latencyMs": {
+        "min": 48.1,
+        "avg": 754.24,
+        "p50": 765.81,
+        "p90": 1293.8,
+        "p95": 1366.46,
+        "p99": 1437.71,
+        "max": 1449.32
+      },
+      "errorSamples": [],
+      "scenario": "correctness",
+      "params": {
+        "concurrency": 100,
+        "initialAvailable": 100,
+        "qtyPerRequest": 1,
+        "warehouseId": 1,
+        "skuCode": "SKU001"
+      },
+      "passed": true,
+      "oversell": 0,
+      "dbVerify": {
+        "label": "correctness-100",
+        "physical": 100,
+        "locked": 100,
+        "available": 0,
+        "balanceOk": true,
+        "lockedSum": 100,
+        "noOversell": true
+      }
+    },
+    {
+      "total": 200,
+      "ok": 100,
+      "notEnough": 100,
+      "idempotentSkip": 0,
+      "httpError": 0,
+      "bizError": 0,
+      "successRate": 50.0,
+      "wallSeconds": 1.906,
+      "qps": 104.96,
+      "latencyMs": {
+        "min": 50.57,
+        "avg": 1204.69,
+        "p50": 1396.24,
+        "p90": 1760.69,
+        "p95": 1812.71,
+        "p99": 1853.31,
+        "max": 1863.43
+      },
+      "errorSamples": [],
+      "scenario": "correctness",
+      "params": {
+        "concurrency": 200,
+        "initialAvailable": 100,
+        "qtyPerRequest": 1,
+        "warehouseId": 1,
+        "skuCode": "SKU001"
+      },
+      "passed": true,
+      "oversell": 0,
+      "dbVerify": {
+        "label": "correctness-200",
+        "physical": 100,
+        "locked": 100,
+        "available": 0,
+        "balanceOk": true,
+        "lockedSum": 100,
+        "noOversell": true
+      }
+    },
+    {
+      "total": 400,
+      "ok": 100,
+      "notEnough": 300,
+      "idempotentSkip": 0,
+      "httpError": 0,
+      "bizError": 0,
+      "successRate": 25.0,
+      "wallSeconds": 2.781,
+      "qps": 143.81,
+      "latencyMs": {
+        "min": 95.47,
+        "avg": 1757.35,
+        "p50": 1839.93,
+        "p90": 2555.2,
+        "p95": 2649.86,
+        "p99": 2709.27,
+        "max": 2748.07
+      },
+      "errorSamples": [],
+      "scenario": "correctness",
+      "params": {
+        "concurrency": 400,
+        "initialAvailable": 100,
+        "qtyPerRequest": 1,
+        "warehouseId": 1,
+        "skuCode": "SKU001"
+      },
+      "passed": true,
+      "oversell": 0,
+      "dbVerify": {
+        "label": "correctness-400",
+        "physical": 100,
+        "locked": 100,
+        "available": 0,
+        "balanceOk": true,
+        "lockedSum": 100,
+        "noOversell": true
+      }
+    },
+    {
+      "total": 800,
+      "ok": 100,
+      "notEnough": 700,
+      "idempotentSkip": 0,
+      "httpError": 0,
+      "bizError": 0,
+      "successRate": 12.5,
+      "wallSeconds": 4.93,
+      "qps": 162.27,
+      "latencyMs": {
+        "min": 168.62,
+        "avg": 3112.58,
+        "p50": 3129.25,
+        "p90": 4474.16,
+        "p95": 4676.14,
+        "p99": 4804.76,
+        "max": 4886.75
+      },
+      "errorSamples": [],
+      "scenario": "correctness",
+      "params": {
+        "concurrency": 800,
+        "initialAvailable": 100,
+        "qtyPerRequest": 1,
+        "warehouseId": 1,
+        "skuCode": "SKU001"
+      },
+      "passed": true,
+      "oversell": 0,
+      "dbVerify": {
+        "label": "correctness-800",
+        "physical": 100,
+        "locked": 100,
+        "available": 0,
+        "balanceOk": true,
+        "lockedSum": 100,
+        "noOversell": true
+      }
+    }
+  ],
+  "throughput": [
+    {
+      "total": 500,
+      "ok": 500,
+      "notEnough": 0,
+      "idempotentSkip": 0,
+      "httpError": 0,
+      "bizError": 0,
+      "successRate": 100.0,
+      "wallSeconds": 5.519,
+      "qps": 90.6,
+      "latencyMs": {
+        "min": 15.35,
+        "avg": 487.32,
+        "p50": 553.27,
+        "p90": 699.94,
+        "p95": 1080.17,
+        "p99": 1494.74,
+        "max": 2037.0
+      },
+      "errorSamples": [],
+      "scenario": "throughput",
+      "params": {
+        "concurrency": 50,
+        "loopsPerWorker": 10,
+        "warehouseId": 1,
+        "skuCode": "SKU001"
+      }
+    },
+    {
+      "total": 1000,
+      "ok": 1000,
+      "notEnough": 0,
+      "idempotentSkip": 0,
+      "httpError": 0,
+      "bizError": 0,
+      "successRate": 100.0,
+      "wallSeconds": 11.198,
+      "qps": 89.3,
+      "latencyMs": {
+        "min": 16.01,
+        "avg": 1011.33,
+        "p50": 1103.7,
+        "p90": 1173.93,
+        "p95": 1563.92,
+        "p99": 2274.34,
+        "max": 3177.28
+      },
+      "errorSamples": [],
+      "scenario": "throughput",
+      "params": {
+        "concurrency": 100,
+        "loopsPerWorker": 10,
+        "warehouseId": 1,
+        "skuCode": "SKU001"
+      }
+    },
+    {
+      "total": 2000,
+      "ok": 2000,
+      "notEnough": 0,
+      "idempotentSkip": 0,
+      "httpError": 0,
+      "bizError": 0,
+      "successRate": 100.0,
+      "wallSeconds": 21.859,
+      "qps": 91.49,
+      "latencyMs": {
+        "min": 15.81,
+        "avg": 1974.37,
+        "p50": 2121.05,
+        "p90": 2246.48,
+        "p95": 4181.9,
+        "p99": 4404.53,
+        "max": 6582.08
+      },
+      "errorSamples": [],
+      "scenario": "throughput",
+      "params": {
+        "concurrency": 200,
+        "loopsPerWorker": 10,
+        "warehouseId": 1,
+        "skuCode": "SKU001"
+      }
+    },
+    {
+      "total": 4000,
+      "ok": 4000,
+      "notEnough": 0,
+      "idempotentSkip": 0,
+      "httpError": 0,
+      "bizError": 0,
+      "successRate": 100.0,
+      "wallSeconds": 42.619,
+      "qps": 93.86,
+      "latencyMs": {
+        "min": 145.44,
+        "avg": 4047.29,
+        "p50": 4166.7,
+        "p90": 4347.68,
+        "p95": 4380.13,
+        "p99": 4417.96,
+        "max": 4785.99
+      },
+      "errorSamples": [],
+      "scenario": "throughput",
+      "params": {
+        "concurrency": 400,
+        "loopsPerWorker": 10,
+        "warehouseId": 1,
+        "skuCode": "SKU001"
+      }
+    },
+    {
+      "total": 8000,
+      "ok": 8000,
+      "notEnough": 0,
+      "idempotentSkip": 0,
+      "httpError": 0,
+      "bizError": 0,
+      "successRate": 100.0,
+      "wallSeconds": 83.156,
+      "qps": 96.2,
+      "latencyMs": {
+        "min": 221.1,
+        "avg": 7888.09,
+        "p50": 8152.41,
+        "p90": 8331.84,
+        "p95": 8438.1,
+        "p99": 8854.96,
+        "max": 11383.99
+      },
+      "errorSamples": [],
+      "scenario": "throughput",
+      "params": {
+        "concurrency": 800,
+        "loopsPerWorker": 10,
+        "warehouseId": 1,
+        "skuCode": "SKU001"
+      }
+    }
+  ],
+  "idempotent": {
+    "total": 100,
+    "ok": 100,
+    "notEnough": 0,
+    "idempotentSkip": 0,
+    "httpError": 0,
+    "bizError": 0,
+    "successRate": 100.0,
+    "wallSeconds": 0.569,
+    "qps": 175.89,
+    "latencyMs": {
+      "min": 30.93,
+      "avg": 143.02,
+      "p50": 128.78,
+      "p90": 152.77,
+      "p95": 157.35,
+      "p99": 551.95,
+      "max": 563.9
+    },
+    "errorSamples": [],
+    "scenario": "idempotent",
+    "params": {
+      "repeat": 100,
+      "orderNo": "PTs1-15056-IDEM-fc430edb"
+    },
+    "passed": true,
+    "realDeduction": 1,
+    "dbVerify": {
+      "label": "idempotent",
+      "physical": 1000,
+      "locked": 1,
+      "available": 999,
+      "balanceOk": true,
+      "lockedSum": 1
+    }
+  },
+  "read": [
+    {
+      "total": 1000,
+      "ok": 1000,
+      "notEnough": 0,
+      "idempotentSkip": 0,
+      "httpError": 0,
+      "bizError": 0,
+      "successRate": 100.0,
+      "wallSeconds": 0.942,
+      "qps": 1061.8,
+      "latencyMs": {
+        "min": 14.73,
+        "avg": 44.22,
+        "p50": 36.66,
+        "p90": 63.32,
+        "p95": 110.16,
+        "p99": 163.39,
+        "max": 194.17
+      },
+      "errorSamples": [],
+      "scenario": "read",
+      "params": {
+        "concurrency": 50,
+        "loopsPerWorker": 20
+      }
+    },
+    {
+      "total": 2000,
+      "ok": 2000,
+      "notEnough": 0,
+      "idempotentSkip": 0,
+      "httpError": 0,
+      "bizError": 0,
+      "successRate": 100.0,
+      "wallSeconds": 1.551,
+      "qps": 1289.74,
+      "latencyMs": {
+        "min": 8.25,
+        "avg": 62.72,
+        "p50": 54.47,
+        "p90": 97.59,
+        "p95": 133.67,
+        "p99": 190.83,
+        "max": 287.81
+      },
+      "errorSamples": [],
+      "scenario": "read",
+      "params": {
+        "concurrency": 100,
+        "loopsPerWorker": 20
+      }
+    },
+    {
+      "total": 4000,
+      "ok": 4000,
+      "notEnough": 0,
+      "idempotentSkip": 0,
+      "httpError": 0,
+      "bizError": 0,
+      "successRate": 100.0,
+      "wallSeconds": 2.608,
+      "qps": 1533.78,
+      "latencyMs": {
+        "min": 17.79,
+        "avg": 124.75,
+        "p50": 114.66,
+        "p90": 140.15,
+        "p95": 237.91,
+        "p99": 383.38,
+        "max": 518.9
+      },
+      "errorSamples": [],
+      "scenario": "read",
+      "params": {
+        "concurrency": 200,
+        "loopsPerWorker": 20
+      }
+    },
+    {
+      "total": 8000,
+      "ok": 8000,
+      "notEnough": 0,
+      "idempotentSkip": 0,
+      "httpError": 0,
+      "bizError": 0,
+      "successRate": 100.0,
+      "wallSeconds": 5.786,
+      "qps": 1382.66,
+      "latencyMs": {
+        "min": 14.25,
+        "avg": 273.56,
+        "p50": 254.72,
+        "p90": 298.59,
+        "p95": 545.66,
+        "p99": 704.56,
+        "max": 954.13
+      },
+      "errorSamples": [],
+      "scenario": "read",
+      "params": {
+        "concurrency": 400,
+        "loopsPerWorker": 20
+      }
+    }
+  ]
+}

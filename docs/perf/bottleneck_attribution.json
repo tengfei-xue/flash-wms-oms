@@ -1,0 +1,115 @@
+{
+  "meta": {
+    "base": "http://10.104.0.111:18080",
+    "note": "瓶颈归因实验"
+  },
+  "E1_sameSku": [
+    {
+      "concurrency": 200,
+      "loops": 5,
+      "skus": [
+        "SKU001"
+      ],
+      "total": 1000,
+      "wallSeconds": 12.017,
+      "qps": 83.21,
+      "avgMs": 2006.43,
+      "p50Ms": 2105.79,
+      "p95Ms": 4760.77,
+      "p99Ms": 6402.95,
+      "codes": {
+        "200": 1000
+      }
+    },
+    {
+      "concurrency": 500,
+      "loops": 5,
+      "skus": [
+        "SKU001"
+      ],
+      "total": 2500,
+      "wallSeconds": 24.767,
+      "qps": 100.94,
+      "avgMs": 4454.67,
+      "p50Ms": 4792.63,
+      "p95Ms": 5075.87,
+      "p99Ms": 5137.77,
+      "codes": {
+        "200": 2500
+      }
+    },
+    {
+      "concurrency": 1000,
+      "loops": 5,
+      "skus": [
+        "SKU001"
+      ],
+      "total": 5000,
+      "wallSeconds": 48.25,
+      "qps": 103.63,
+      "avgMs": 8696.67,
+      "p50Ms": 9373.07,
+      "p95Ms": 9850.74,
+      "p99Ms": 10560.36,
+      "codes": {
+        "200": 5000
+      }
+    }
+  ],
+  "E2_diffSku": [
+    {
+      "concurrency": 200,
+      "loops": 5,
+      "skus": [
+        "SKU001",
+        "SKU002"
+      ],
+      "total": 1000,
+      "wallSeconds": 4.87,
+      "qps": 205.35,
+      "avgMs": 805.08,
+      "p50Ms": 884.17,
+      "p95Ms": 1834.42,
+      "p99Ms": 2100.4,
+      "codes": {
+        "200": 1000
+      }
+    },
+    {
+      "concurrency": 500,
+      "loops": 5,
+      "skus": [
+        "SKU001",
+        "SKU002"
+      ],
+      "total": 2500,
+      "wallSeconds": 12.576,
+      "qps": 198.8,
+      "avgMs": 2255.13,
+      "p50Ms": 2362.7,
+      "p95Ms": 2663.94,
+      "p99Ms": 3313.66,
+      "codes": {
+        "200": 2500
+      }
+    },
+    {
+      "concurrency": 1000,
+      "loops": 5,
+      "skus": [
+        "SKU001",
+        "SKU002"
+      ],
+      "total": 5000,
+      "wallSeconds": 25.177,
+      "qps": 198.59,
+      "avgMs": 4508.91,
+      "p50Ms": 4651.42,
+      "p95Ms": 5614.62,
+      "p99Ms": 6950.65,
+      "codes": {
+        "200": 5000
+      }
+    }
+  ]
+}

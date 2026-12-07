@@ -1,0 +1,31 @@
+{
+  "total": 200,
+  "ok": 100,
+  "notEnough": 100,
+  "idempotentSkip": 0,
+  "httpError": 0,
+  "bizError": 0,
+  "successRate": 50.0,
+  "wallSeconds": 3.0,
+  "qps": 66.67,
+  "latencyMs": {
+    "min": 699.83,
+    "avg": 2137.37,
+    "p50": 2402.6,
+    "p90": 2853.83,
+    "p95": 2902.49,
+    "p99": 2950.98,
+    "max": 2964.47
+  },
+  "errorSamples": [],
+  "scenario": "correctness",
+  "params": {
+    "concurrency": 200,
+    "initialAvailable": 100,
+    "qtyPerRequest": 1,
+    "warehouseId": 1,
+    "skuCode": "SKU001"
+  },
+  "passed": true,
+  "oversell": 0
+}

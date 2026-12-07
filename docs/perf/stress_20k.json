@@ -1,0 +1,37 @@
+{
+  "meta": {
+    "base": "http://10.104.0.111:18080",
+    "sku": "SKU001",
+    "note": "万级并发压力阶梯，连接复用模式"
+  },
+  "results": [
+    {
+      "total": 20000,
+      "ok": 20000,
+      "notEnough": 0,
+      "http5xx": 0,
+      "http4xx": 0,
+      "connError": 0,
+      "timeout": 0,
+      "otherError": 0,
+      "businessSuccessRate": 100.0,
+      "httpSuccessRate": 100.0,
+      "wallSeconds": 206.154,
+      "qps": 97.02,
+      "latencyMs": {
+        "min": 2012.96,
+        "avg": 103779.55,
+        "p50": 103581.11,
+        "p90": 184314.78,
+        "p95": 194157.03,
+        "p99": 202119.73,
+        "p999": 203942.48,
+        "max": 204139.09
+      },
+      "errorKinds": {},
+      "concurrency": 20000,
+      "loopsPerWorker": 1,
+      "poolLimit": 2000
+    }
+  ]
+}

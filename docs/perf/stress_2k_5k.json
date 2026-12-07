@@ -1,0 +1,65 @@
+{
+  "meta": {
+    "base": "http://10.104.0.111:18080",
+    "sku": "SKU001",
+    "note": "万级并发压力阶梯，连接复用模式"
+  },
+  "results": [
+    {
+      "total": 2000,
+      "ok": 2000,
+      "notEnough": 0,
+      "http5xx": 0,
+      "http4xx": 0,
+      "connError": 0,
+      "timeout": 0,
+      "otherError": 0,
+      "businessSuccessRate": 100.0,
+      "httpSuccessRate": 100.0,
+      "wallSeconds": 21.21,
+      "qps": 94.29,
+      "latencyMs": {
+        "min": 353.02,
+        "avg": 10929.29,
+        "p50": 11039.81,
+        "p90": 18906.73,
+        "p95": 19887.37,
+        "p99": 20678.24,
+        "p999": 20860.21,
+        "max": 20876.81
+      },
+      "errorKinds": {},
+      "concurrency": 2000,
+      "loopsPerWorker": 1,
+      "poolLimit": 1000
+    },
+    {
+      "total": 5000,
+      "ok": 5000,
+      "notEnough": 0,
+      "http5xx": 0,
+      "http4xx": 0,
+      "connError": 0,
+      "timeout": 0,
+      "otherError": 0,
+      "businessSuccessRate": 100.0,
+      "httpSuccessRate": 100.0,
+      "wallSeconds": 53.117,
+      "qps": 94.13,
+      "latencyMs": {
+        "min": 762.1,
+        "avg": 27281.95,
+        "p50": 27191.12,
+        "p90": 47417.34,
+        "p95": 49870.88,
+        "p99": 51871.52,
+        "p999": 52324.87,
+        "max": 52374.48
+      },
+      "errorKinds": {},
+      "concurrency": 5000,
+      "loopsPerWorker": 1,
+      "poolLimit": 2000
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "meta": {
+    "base": "http://127.0.0.1:8010",
+    "note": "AI 服务量化压测"
+  },
+  "llm": {
+    "scenario": "llm_ping",
+    "coldStartMs": 3546.25,
+    "warm": {
+      "count": 7,
+      "minMs": 1022.14,
+      "avgMs": 1274.59,
+      "p50Ms": 1143.64,
+      "p90Ms": 1350.3,
+      "p95Ms": 2039.52,
+      "p99Ms": 2039.52,
+      "maxMs": 2039.52
+    },
+    "all": {
+      "count": 8,
+      "minMs": 1022.14,
+      "avgMs": 1558.55,
+      "p50Ms": 1181.24,
+      "p90Ms": 2039.52,
+      "p95Ms": 3546.25,
+      "p99Ms": 3546.25,
+      "maxMs": 3546.25
+    },
+    "codes": {
+      "200": 8
+    }
+  },
+  "alert": {
+    "scenario": "alert_run",
+    "codes": {
+      "200": 5
+    },
+    "latency": {
+      "count": 5,
+      "minMs": 58.31,
+      "avgMs": 93.57,
+      "p50Ms": 90.55,
+      "p90Ms": 152.36,
+      "p95Ms": 152.36,
+      "p99Ms": 152.36,
+      "maxMs": 152.36
+    }
+  },
+  "ops": {
+    "scenario": "ops_endpoints",
+    "endpoints": {
+      "exception_orders": {
+        "codes": {
+          "200": 3
+        },
+        "latency": {
+          "count": 3,
+          "minMs": 238.35,
+          "avgMs": 324.6,
+          "p50Ms": 344.2,
+          "p90Ms": 391.25,
+          "p95Ms": 391.25,
+          "p99Ms": 391.25,
+          "maxMs": 391.25
+        }
+      },
+      "replenishment_draft": {
+        "codes": {
+          "200": 3
+        },
+        "latency": {
+          "count": 3,
+          "minMs": 4.63,
+          "avgMs": 5.51,
+          "p50Ms": 5.75,
+          "p90Ms": 6.15,
+          "p95Ms": 6.15,
+          "p99Ms": 6.15,
+          "maxMs": 6.15
+        }
+      },
+      "warehouse_report": {
+        "codes": {
+          "200": 3
+        },
+        "latency": {
+          "count": 3,
+          "minMs": 5.35,
+          "avgMs": 6.13,
+          "p50Ms": 5.98,
+          "p90Ms": 7.05,
+          "p95Ms": 7.05,
+          "p99Ms": 7.05,
+          "maxMs": 7.05
+        }
+      }
+    }
+  },
+  "rag": {
+    "scenario": "rag_suggest",
+    "concurrency": 3,
+    "total": 12,
+    "wallSeconds": 78.858,
+    "qps": 0.15,
+    "codes": {
+      "200": 12
+    },
+    "generationSource": {
+      "llm": 12
+    },
+    "latency": {
+      "count": 12,
+      "minMs": 10025.67,
+      "avgMs": 16777.8,
+      "p50Ms": 18313.73,
+      "p90Ms": 23414.08,
+      "p95Ms": 23414.08,
+      "p99Ms": 23604.23,
+      "maxMs": 23604.23
+    }
+  }
+}
