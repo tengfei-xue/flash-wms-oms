@@ -1,7 +1,7 @@
 # 万级并发压测报告
 
 > 测试时间：2026-12-07
-> 目标：`POST /wms/inventory/reserve/batch`（网关 `10.104.0.111:18080`）
+> 目标：`POST /wms/inventory/reserve/batch`（网关 `YOUR_HOST:18080`）
 > 压测客户端：Windows 20 核 / 23.8GB，与服务端同内网（RTT ≈ 1ms）
 > 压测方式：aiohttp 异步协程，**连接复用**（keepalive + 有限连接池）
 

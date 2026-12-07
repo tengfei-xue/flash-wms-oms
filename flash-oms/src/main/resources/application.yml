@@ -1,7 +1,7 @@
 # OMS 私有配置（基础设施见 Nacos：datasource.yaml / common.yaml）
 spring:
   rabbitmq:
-    host: 10.104.0.111
+    host: ${REDIS_HOST:localhost}
     port: 5672
     username: admin
     password: admin

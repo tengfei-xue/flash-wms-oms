@@ -12,7 +12,7 @@ spring:
     redis:
       host: ${REDIS_HOST:flash-redis}
       port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:Xtf258369..}
+      password: ${REDIS_PASSWORD:}
       database: ${REDIS_DATABASE:8}
   cloud:
     gateway:
@@ -26,7 +26,7 @@ spring:
         metadata:
           management:
             context-path: /actuator
-        server-addr: ${nacos_host:10.104.0.111}:${nacos_port:8848}
+        server-addr: ${nacos_host:localhost}:${nacos_port:8848}
         namespace: ${nacos_namespace:9d83e58d-4e93-406c-9c9e-0c99930f7da8}
       config:
         server-addr: ${spring.cloud.nacos.discovery.server-addr}

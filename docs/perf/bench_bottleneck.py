@@ -144,7 +144,7 @@ async def main_async(args) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default="http://10.104.0.111:18080")
+    ap.add_argument("--base", default="http://YOUR_HOST:18080")
     ap.add_argument("--ladders", type=int, nargs="+", default=[50, 100, 200])
     ap.add_argument("--loops", type=int, default=10)
     args = ap.parse_args()

@@ -119,7 +119,7 @@ async def run(args) -> dict[str, Any]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default="http://10.104.0.111:18080")
+    ap.add_argument("--base", default="http://YOUR_HOST:18080")
     ap.add_argument("--concurrency", type=int, default=50)
     ap.add_argument("--loops", type=int, default=4)
     ap.add_argument("--sku", default="SKU002")

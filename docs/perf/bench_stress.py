@@ -217,7 +217,7 @@ async def main_async(args) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="万级并发压测")
-    ap.add_argument("--base", default="http://10.104.0.111:18080")
+    ap.add_argument("--base", default="http://YOUR_HOST:18080")
     ap.add_argument("--concurrency", type=int, default=1000)
     ap.add_argument("--ladder", type=int, nargs="+", default=None,
                     help="多档并发，如 --ladder 1000 2000 5000 10000")

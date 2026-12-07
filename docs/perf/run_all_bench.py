@@ -9,9 +9,9 @@ import time
 
 MYSQL = r"D:\soft\bin\mysql.exe"
 REDIS = r"D:\soft\Redis\redis-cli.exe"
-DB = ["-h", "10.104.0.111", "-P", "3307", "-u", "root", "-pXtf258369.."]
-RDS = ["-h", "10.104.0.111", "-p", "6379", "-a", "Xtf258369..", "--no-auth-warning"]
-BASE = "http://10.104.0.111:18080"
+DB = ["-h", "YOUR_HOST", "-P", "3307", "-u", "root", "-pYOUR_DB_PASSWORD"]
+RDS = ["-h", "YOUR_HOST", "-p", "6379", "-a", "YOUR_REDIS_PASSWORD", "--no-auth-warning"]
+BASE = "http://YOUR_HOST:18080"
 INITIAL = 100_000  # 吞吐场景用大库存避免"库存不足"干扰
 
 

@@ -29,7 +29,7 @@ public class SecurityProperties {
     /**
      * 微服务内网 RPC 共享密钥
      */
-    private String internalSecret = "flash-internal-rpc-shared-secret-2026-key";
+    private String internalSecret = "";
 
     /**
      * 是否为资源服务自动装配 SecurityFilterChain（OMS/WMS/Admin 默认 true；auth-server 设为 false）

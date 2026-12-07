@@ -7,7 +7,7 @@
 | 项 | 值 |
 |----|-----|
 | 接口 | `POST /wms/inventory/reserve/batch` |
-| 经网关 | `http://10.104.0.111:18080/wms/inventory/reserve/batch` |
+| 经网关 | `http://YOUR_HOST:18080/wms/inventory/reserve/batch` |
 | 为何选它 | 覆盖 Redis Lua 批量扣减 + Redisson 同仓锁 + MySQL 三账落账，直接验证「无超卖」 |
 | 鉴权 | 先 `POST /auth/login` 拿 JWT，Header：`Authorization: Bearer {token}`，需 `wms:inventory:write`（种子账号 `admin/admin123` 具备） |
 

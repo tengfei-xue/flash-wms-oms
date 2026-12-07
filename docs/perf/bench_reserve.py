@@ -297,7 +297,7 @@ async def run_read(args) -> dict:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="WMS 库存预占压测")
     ap.add_argument("scenario", choices=["correctness", "throughput", "idempotent", "read"])
-    ap.add_argument("--url", default="http://10.104.0.111:18080", help="网关地址")
+    ap.add_argument("--url", default="http://YOUR_HOST:18080", help="网关地址")
     ap.add_argument("--user", default=DEFAULT_USER)
     ap.add_argument("--password", default=DEFAULT_PASS)
     ap.add_argument("--warehouse", type=int, default=1)

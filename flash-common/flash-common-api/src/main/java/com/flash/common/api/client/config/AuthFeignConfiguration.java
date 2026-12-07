@@ -22,7 +22,7 @@ public class AuthFeignConfiguration {
      */
     @Bean
     public RequestInterceptor internalRpcSecretRequestInterceptor(
-            @Value("${flash.security.internal-secret:flash-internal-rpc-shared-secret-2026-key}") String internalRpcSecret) {
+            @Value("${flash.security.internal-secret:}") String internalRpcSecret) {
         // 如果内部 RPC 共享密钥不为空，则添加内部 RPC 共享密钥请求头
         // template是Feign的请求模板，可以用来添加请求头、请求体等
         return template -> {

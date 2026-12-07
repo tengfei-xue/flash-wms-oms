@@ -1,6 +1,6 @@
 {
   "meta": {
-    "base": "http://10.104.0.111:18080",
+    "base": "http://YOUR_HOST:18080",
     "initialForCorrectness": 100,
     "note": "本机→远端服务器网络压测，含网络 RTT"
   },

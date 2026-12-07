@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     openai_model: str = "deepseek-ai/DeepSeek-V4.1-Flash"# OpenAI 模型
     flash_oms_base_url: str = "http://localhost:8082"# Flash OMS 基础 URL
     flash_wms_base_url: str = "http://localhost:8083"# Flash WMS 基础 URL
-    flash_internal_rpc_secret: str = "flash-internal-rpc-shared-secret-2026-key"# Flash 内部 RPC 密钥
+    flash_internal_rpc_secret: str = ""# Flash 内部 RPC 密钥
 
     # 下游鉴权：网关仅认 JWT，AI 服务需自带服务账号登录换取 Token
     flash_auth_base_url: str = "http://localhost:8081"# Auth 服务基础 URL
@@ -35,18 +35,20 @@ class Settings(BaseSettings):
     # 导致解析失败并降级。6000 可覆盖 reasoning + 批量决策正文。
     llm_max_tokens: int = 6000
 
-    # Redis（有密码时形如 redis://:123456@主机:6379/0）
-    redis_url: str = "redis://:Xtf258369..@10.104.0.111:6379/8"# Redis URL
+    # Redis（有密码时形如 redis://:password@host:6379/0）
+    # 真实地址与口令通过 REDIS_URL 环境变量注入，仓库内不保留
+    redis_url: str = "redis://localhost:6379/8"# Redis URL
     alert_lock_key: str = "flash:ai:alert:lock"# 预警锁键
     alert_lock_ttl_seconds: int = 300# 预警锁 TTL 秒数
     alert_cache_key: str = "flash:ai:alert:latest"# 预警缓存键（仅最新一条）
     alert_cache_ttl_seconds: int = 3600# 预警缓存 TTL 秒数
 
     # MySQL：预警历史落库（表 ai_inventory_alert）
-    mysql_host: str = "10.104.0.111"# MySQL 主机
+    # 真实地址与口令通过 MYSQL_HOST / MYSQL_PASSWORD 等环境变量注入
+    mysql_host: str = "localhost"# MySQL 主机
     mysql_port: int = 3306# MySQL 端口
     mysql_user: str = "root"# MySQL 用户
-    mysql_password: str = "Xtf258369.."# MySQL 密码（与当前服务器一致；生产请改环境变量）
+    mysql_password: str = ""# MySQL 密码（用 MYSQL_PASSWORD 环境变量注入）
     mysql_database: str = "flash_wms_oms"# MySQL 库名
 
     # Chroma：SOP 向量索引持久化目录

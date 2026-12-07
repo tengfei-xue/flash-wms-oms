@@ -1,7 +1,7 @@
 # Flash-WMS-OMS 量化性能测试报告
 
 > 测试时间：2026-12-07
-> 测试对象：`10.104.0.111` 部署实例（网关 :18080 / WMS :8083 / OMS :8082 / AI :8000）
+> 测试对象：`YOUR_HOST` 部署实例（网关 :18080 / WMS :8083 / OMS :8082 / AI :8000）
 > 压测客户端：本机 Windows 20 核 / 23.8GB，与服务器同内网（ping RTT ≈ 1ms）
 > 数据库：MySQL 8.0.27（:3307）｜Redis 7.2.5（:6379）｜RabbitMQ（:5672）
 
@@ -200,7 +200,7 @@ StockReserveService.batchReserve()
 
 ```bash
 # 超卖正确性（初始 100，200 并发）
-python bench_reserve.py correctness --url http://10.104.0.111:18080 \
+python bench_reserve.py correctness --url http://YOUR_HOST:18080 \
   --concurrency 200 --initial 100 --sku SKU001
 
 # 吞吐阶梯

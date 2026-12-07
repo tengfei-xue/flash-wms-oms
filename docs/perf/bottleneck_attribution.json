@@ -1,6 +1,6 @@
 {
   "meta": {
-    "base": "http://10.104.0.111:18080",
+    "base": "http://YOUR_HOST:18080",
     "note": "瓶颈归因实验"
   },
   "E1_sameSku": [
