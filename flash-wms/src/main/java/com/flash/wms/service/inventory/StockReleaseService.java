@@ -11,6 +11,7 @@ import com.flash.wms.entity.WmsInventoryReserve;
 import com.flash.wms.enums.ReserveStatus;
 import com.flash.wms.mapper.InventoryMapper;
 import com.flash.wms.mapper.InventoryReserveMapper;
+import com.flash.wms.service.support.StockLockSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -32,15 +33,23 @@ public class StockReleaseService {
     /** 乐观锁冲突时 DB 更新最大重试次数（P2-5） */
     private static final int VERSION_RETRY_MAX = 3;
 
+    /** SKU 级锁等待/租约（与预占侧保持一致） */
+    private static final long LOCK_WAIT_SECONDS = 10;
+    private static final long LOCK_LEASE_SECONDS = 60;
+
     private final InventoryReserveMapper inventoryReserveMapper;
     private final InventoryMapper inventoryMapper;
     private final InventoryFlowService inventoryFlowService;
     private final RedisStockService redisStockService;
+    private final StockLockSupport stockLockSupport;
     private final PlatformTransactionManager platformTransactionManager;
 
     /**
      * 释放预占库存。
      * Redis 不在 DB 事务回滚范围内：必须先 Redis 再 DB，失败靠 batchCompensateRelease 补偿。
+     *
+     * 锁策略与预占侧一致：按 SKU 维度加锁（升序加、逆序放），不同 SKU 可并行，
+     * 避免原整仓锁造成的吞吐上限。
      */
     public void release(StockReleaseRequest request) {
         //首先根据订单号查询出所有锁定的库存
@@ -58,6 +67,25 @@ public class StockReleaseService {
         }
         //获取该订单中的所有SKU的仓库ID
         Long warehouseId = locked.get(0).getWarehouseId();
+        List<String> skuCodes = locked.stream()
+                .map(WmsInventoryReserve::getSkuCode)
+                .distinct()
+                .toList();
+
+        stockLockSupport.withSkuLocks(
+                warehouseId, skuCodes,
+                LOCK_WAIT_SECONDS, LOCK_LEASE_SECONDS, "库存释放",
+                () -> {
+                    doRelease(warehouseId, request, locked);
+                    return null;
+                });
+    }
+
+    /**
+     * 在 SKU 锁保护下执行释放：先 Redis 回加，再 DB 解锁
+     */
+    private void doRelease(Long warehouseId, StockReleaseRequest request,
+                           List<WmsInventoryReserve> locked) {
         //构建 Redis 操作的库存行项目列表
         List<ReserveLineItem> redisLines = buildRedisLines(locked);
 

@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.redisson.api.RedissonClient;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -37,8 +36,6 @@ class RedisStockServiceTest {
     @Mock
     private RedisScript<Long> stockCompensateReleaseBatchScript;
     @Mock
-    private RedissonClient redissonClient;
-    @Mock
     private InventoryMapper inventoryMapper;
     @Mock
     private ValueOperations<String, String> valueOperations;
@@ -48,13 +45,13 @@ class RedisStockServiceTest {
     @BeforeEach
     void setUp() {
         // 多个 RedisScript 同类型，手动构造避免 @InjectMocks 注入歧义
+        // 注：锁已下沉至 SKU 维度由 StockLockSupport 负责，本类不再依赖 RedissonClient
         redisStockService = new RedisStockService(
                 stringRedisTemplate,
                 stockReserveBatchScript,
                 stockReleaseBatchScript,
                 stockCompensateBatchScript,
                 stockCompensateReleaseBatchScript,
-                redissonClient,
                 inventoryMapper);
         when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
     }

@@ -16,8 +16,7 @@ import com.flash.wms.mapper.InventoryMapper;
 import com.flash.wms.mapper.InventoryReserveMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.redisson.api.RLock;
-import org.redisson.api.RedissonClient;
+import com.flash.wms.service.support.StockLockSupport;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -26,7 +25,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 库存预占：可用转锁定，Redis 批量 Lua + DB 事务
@@ -36,10 +34,7 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class StockReserveService {
 
-    /** 与 RedisStockService.executeBatchScript 相同，保证可重入 */
-    private static final String WAREHOUSE_LOCK_PREFIX = "flash:lock:stock:batch:";
-
-    /** 同仓串行后冲突应极少；仍保留少量重试应对入库等旁路写 */
+    /** 同 SKU 串行后冲突应极少；仍保留少量重试应对入库等旁路写 */
     private static final int MAX_OPTIMISTIC_RETRY = 8;
 
     /** 整段预占可能含 DB，等待/租约略长于纯 Lua */
@@ -50,7 +45,7 @@ public class StockReserveService {
     private final InventoryReserveMapper inventoryReserveMapper;
     private final InventoryFlowService inventoryFlowService;
     private final RedisStockService redisStockService;
-    private final RedissonClient redissonClient;
+    private final StockLockSupport stockLockSupport;
     private final PlatformTransactionManager transactionManager;
 
     /**
@@ -76,7 +71,16 @@ public class StockReserveService {
     }
 
     /**
-     * 批量原子预占库存
+     * 批量原子预占库存。
+     *
+     * 性能优化（针对实测「吞吐恒定 96 QPS、加并发只增延迟」的整仓串行化瓶颈）：
+     * 1) 锁粒度由「整仓一把锁」下沉为「SKU 维度多把锁」，不同 SKU 可并行；
+     * 2) 多 SKU 按 skuCode 升序加锁、逆序释放，保证全局加锁顺序一致，避免死锁。
+     *
+     * 注：曾尝试将 DB 落账移出锁外（锁内只做 Redis 扣减），实测在 1000 并发同 SKU
+     * 场景下大量请求同时争抢 wms_inventory 单行乐观锁，8 次重试上限被打满，
+     * 500 比例高达 75%，属于负向优化，已回退。DB 落账仍保持锁内执行，
+     * 由锁天然串行化行级竞争。
      */
     public StockReserveBatchResponse batchReserve(StockReserveBatchRequest request) {
         // 按 SKU 编码升序加锁，保证并发线程对 wms_inventory 行锁顺序一致，避免死锁
@@ -91,84 +95,80 @@ public class StockReserveService {
             return idempotent;
         }
 
-        RLock lock = redissonClient.getLock(WAREHOUSE_LOCK_PREFIX + request.getWarehouseId());
-        try {
-            if (!lock.tryLock(LOCK_WAIT_SECONDS, LOCK_LEASE_SECONDS, TimeUnit.SECONDS)) {
-                throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(), "批量预占繁忙，请稍后重试");
-            }
-            // 锁内再开事务：先提交再解锁，避免他线程读到未提交版本
-            TransactionTemplate tx = new TransactionTemplate(transactionManager);
-            return tx.execute(status -> reserveUnderWarehouseLock(request));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(), "批量预占被中断");
-        } finally {
-            if (lock.isHeldByCurrentThread()) {
-                lock.unlock();
-            }
-        }
+        List<String> skuCodes = lines.stream()
+                .map(ReserveLineItem::getSkuCode)
+                .distinct()
+                .toList();
+
+        return stockLockSupport.withSkuLocks(
+                request.getWarehouseId(), skuCodes,
+                LOCK_WAIT_SECONDS, LOCK_LEASE_SECONDS, "批量预占",
+                () -> {
+                    // 锁内开事务：先提交再解锁，避免他线程读到未提交版本；
+                    // 同时让 DB 行级竞争被 SKU 锁串行化，避免乐观锁重试被打满
+                    TransactionTemplate tx = new TransactionTemplate(transactionManager);
+                    return tx.execute(status -> reserveUnderSkuLocks(request));
+                });
     }
 
     /**
-     * 已持有同仓锁：Redis + DB 落账
+     * 已持有 SKU 锁：Redis 扣减 + DB 落账
      */
-    private StockReserveBatchResponse reserveUnderWarehouseLock(StockReserveBatchRequest request) {
-        StockReserveBatchResponse idempotent = tryIdempotentHit(request);
-        if (idempotent != null) {
-            return idempotent;
-        }
-
-        List<WmsInventory> inventories = new ArrayList<>();
-        for (ReserveLineItem line : request.getLines()) {
-            WmsInventory inv = findInventory(request.getWarehouseId(), line.getSkuCode());
-            if (inv.getAvailableQty() < line.getQuantity()) {
-                throw new BusinessException(ResultCode.STOCK_NOT_ENOUGH.getCode(),
-                        "SKU " + line.getSkuCode() + " 可用库存不足");
+    private StockReserveBatchResponse reserveUnderSkuLocks(StockReserveBatchRequest request) {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        return tx.execute(status -> {
+            // 事务内二次幂等确认：并发下另一线程可能已完成 DB 落账
+            StockReserveBatchResponse idempotent = tryIdempotentHit(request);
+            if (idempotent != null) {
+                return idempotent;
             }
-            inventories.add(inv);
-        }
 
-        boolean redisDone = false;
-        try {
-            // 首先扣减 Redis 可用库存
-            redisStockService.batchDeductAvailable(request.getWarehouseId(), request.getOrderNo(), request.getLines());
-            redisDone = true;
-            // redis库存扣减成功后，开始扣减DB库存
+            // DB 侧预检：快速失败，避免 Redis 扣了才发现库存不足
+            for (ReserveLineItem line : request.getLines()) {
+                WmsInventory pre = findInventory(request.getWarehouseId(), line.getSkuCode());
+                if (pre.getAvailableQty() < line.getQuantity()) {
+                    throw new BusinessException(ResultCode.STOCK_NOT_ENOUGH.getCode(),
+                            "SKU " + line.getSkuCode() + " 可用库存不足");
+                }
+            }
 
-            //初始化一个返回结果列表
-            List<StockReserveBatchResponse.LineResult> lineResults = new ArrayList<>();
-            for (int i = 0; i < request.getLines().size(); i++) {
-                ReserveLineItem line = request.getLines().get(i);
-                WmsInventory inv = inventories.get(i);
-                WmsInventory before = null;
-                int updated = 0;
-                // @Version 冲突时重新 select 再算，最多重试 MAX_OPTIMISTIC_RETRY 次
-                for (int attempt = 1; attempt <= MAX_OPTIMISTIC_RETRY; attempt++) {
-                    if (attempt > 1) {
+            boolean redisDone = false;
+            try {
+                // Redis Lua 原子扣减（orderNo 级幂等，微秒级）
+                redisStockService.batchDeductAvailable(
+                        request.getWarehouseId(), request.getOrderNo(), request.getLines());
+                redisDone = true;
+
+                List<StockReserveBatchResponse.LineResult> lineResults = new ArrayList<>();
+                for (ReserveLineItem line : request.getLines()) {
+                    WmsInventory inv = null;
+                    WmsInventory before = null;
+                    int updated = 0;
+                    // @Version 冲突时重新 select 再算，最多重试 MAX_OPTIMISTIC_RETRY 次
+                    for (int attempt = 1; attempt <= MAX_OPTIMISTIC_RETRY; attempt++) {
                         inv = findInventory(request.getWarehouseId(), line.getSkuCode());
                         if (inv.getAvailableQty() < line.getQuantity()) {
                             throw new BusinessException(ResultCode.STOCK_NOT_ENOUGH.getCode(),
                                     "SKU " + line.getSkuCode() + " 可用库存不足");
                         }
+                        before = copy(inv);
+                        inv.setAvailableQty(inv.getAvailableQty() - line.getQuantity());
+                        inv.setLockedQty(inv.getLockedQty() + line.getQuantity());
+                        updated = inventoryMapper.updateById(inv);
+                        if (updated > 0) {
+                            break;
+                        }
+                        log.warn("[预占乐观锁] SKU {} 更新冲突，第 {} 次重试", line.getSkuCode(), attempt);
                     }
-                    before = copy(inv);
-                    inv.setAvailableQty(inv.getAvailableQty() - line.getQuantity());
-                    inv.setLockedQty(inv.getLockedQty() + line.getQuantity());
-                    updated = inventoryMapper.updateById(inv);
-                    if (updated > 0) {
-                        break;
+                    if (updated == 0) {
+                        throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(), "库存更新失败，请重试");
                     }
-                    log.warn("[预占乐观锁] SKU {} 更新冲突，第 {} 次重试", line.getSkuCode(), attempt);
-                }
-                if (updated == 0) {
-                    throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(), "库存更新失败，请重试");
-                }
-                // 数据库库存更新成功，记录库存流水（操作人：请求体 > SecurityContext > 0）
-                inventoryFlowService.record(before, inv, "LOCK", request.getOrderNo(),
-                        0, line.getQuantity(), -line.getQuantity(), "订单批量预占",
-                        OperatorSupport.resolve(request.getOperatorId()));
-                // 库存流水记录成功后，记录库存预占
-                WmsInventoryReserve reserve = new WmsInventoryReserve();
+                    // 数据库库存更新成功，记录库存流水（操作人：请求体 > SecurityContext > 0）
+                    inventoryFlowService.record(before, inv, "LOCK", request.getOrderNo(),
+                            0, line.getQuantity(), -line.getQuantity(), "订单批量预占",
+                            OperatorSupport.resolve(request.getOperatorId()));
+                    // 库存流水记录成功后，记录库存预占
+                    WmsInventoryReserve reserve = new WmsInventoryReserve();
                 reserve.setReserveNo("RSV" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase());
                 reserve.setOrderId(request.getOrderId() != null ? request.getOrderId() : 0L);
                 reserve.setOrderNo(request.getOrderNo());
@@ -182,13 +182,15 @@ public class StockReserveService {
                 lineResults.add(new StockReserveBatchResponse.LineResult(line.getSkuCode(), inv.getAvailableQty()));
             }
             return new StockReserveBatchResponse(request.getOrderNo(), request.getWarehouseId(), lineResults);
-        } catch (RuntimeException ex) {
-            if (redisDone) {
-                log.warn("DB 预占失败，补偿回滚 Redis: orderNo={}", request.getOrderNo(), ex);
-                redisStockService.batchCompensateReserve(request.getWarehouseId(), request.getOrderNo(), request.getLines());
+            } catch (RuntimeException ex) {
+                if (redisDone) {
+                    log.warn("DB 预占失败，补偿回滚 Redis: orderNo={}", request.getOrderNo(), ex);
+                    redisStockService.batchCompensateReserve(
+                            request.getWarehouseId(), request.getOrderNo(), request.getLines());
+                }
+                throw ex;
             }
-            throw ex;
-        }
+        });
     }
 
     private StockReserveBatchResponse tryIdempotentHit(StockReserveBatchRequest request) {

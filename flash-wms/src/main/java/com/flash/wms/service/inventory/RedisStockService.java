@@ -8,8 +8,6 @@ import com.flash.wms.entity.WmsInventory;
 import com.flash.wms.mapper.InventoryMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.redisson.api.RLock;
-import org.redisson.api.RedissonClient;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
@@ -17,10 +15,13 @@ import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 /**
- * Redis 库存操作：Key 存可用库存，批量 Lua 保证原子预占/回滚，orderNo 单据级幂等
+ * Redis 库存操作：Key 存可用库存，批量 Lua 保证原子预占/回滚，orderNo 单据级幂等。
+ *
+ * 锁策略：本类不再自行加锁。锁粒度已下沉至 SKU 维度，由上层
+ * {@link com.flash.wms.service.support.StockLockSupport} 统一持有，
+ * 避免整仓锁造成的吞吐上限。
  */
 @Slf4j
 @Service
@@ -38,7 +39,6 @@ public class RedisStockService {
     private final RedisScript<Long> stockReleaseBatchScript;
     private final RedisScript<Long> stockCompensateBatchScript;
     private final RedisScript<Long> stockCompensateReleaseBatchScript;
-    private final RedissonClient redissonClient;
     private final InventoryMapper inventoryMapper;
 
     /**
@@ -49,11 +49,14 @@ public class RedisStockService {
     }
 
     /**
-     * 批量扣减可用库存，任一 SKU 不足则全部不扣；同一 orderNo 幂等重入直接成功
+     * 批量扣减可用库存，任一 SKU 不足则全部不扣；同一 orderNo 幂等重入直接成功。
+     *
+     * @return true 表示本次为首次真实扣减（需继续做 DB 落账）；
+     *         false 表示幂等重入（Redis 已扣过，DB 落账应走幂等分支，不重复写）
      */
-    public void batchDeductAvailable(Long warehouseId, String orderNo, List<ReserveLineItem> lines) {
+    public boolean batchDeductAvailable(Long warehouseId, String orderNo, List<ReserveLineItem> lines) {
         if (lines.isEmpty()) {
-            return;
+            return false;
         }
         requireOrderNo(orderNo);
         // 缺 key 时 Lua 会把缺失当成 0，预占前先 lazy sync，避免假 STOCK_NOT_ENOUGH
@@ -63,15 +66,17 @@ public class RedisStockService {
         // 构建 Lua 脚本的参数列表，参数为每个SKU的预占数量
         List<String> args = buildQuantityArgs(lines);
         // 执行 Lua 脚本
-        executeBatchScript(warehouseId, stockReserveBatchScript, keys, args, "批量预占", true);
+        return executeBatchScript(stockReserveBatchScript, keys, args, "批量预占", true);
     }
 
     /**
      * 批量回加可用库存（订单取消释放），同一 orderNo 幂等重入直接成功
+     *
+     * @return true 表示本次为首次真实回加；false 表示幂等重入
      */
-    public void batchIncrAvailable(Long warehouseId, String orderNo, List<ReserveLineItem> lines) {
+    public boolean batchIncrAvailable(Long warehouseId, String orderNo, List<ReserveLineItem> lines) {
         if (lines.isEmpty()) {
-            return;
+            return false;
         }
         requireOrderNo(orderNo);
         // 构建 Lua 脚本的 Key 列表，第一个key为幂等标记，后续key为每个SKU的库存key
@@ -79,7 +84,7 @@ public class RedisStockService {
         // 构建 Lua 脚本的参数列表，参数为每个SKU的释放数量
         List<String> args = buildQuantityArgs(lines);
         // 执行 Lua 脚本
-        executeBatchScript(warehouseId, stockReleaseBatchScript, keys, args, "批量释放", false);
+        return executeBatchScript(stockReleaseBatchScript, keys, args, "批量释放", false);
     }
 
     /**
@@ -95,7 +100,7 @@ public class RedisStockService {
         // 构建 Lua 脚本的参数列表，参数为每个SKU的预占数量
         List<String> args = buildQuantityArgs(lines);
         // 执行 Lua 脚本
-        executeBatchScript(warehouseId, stockCompensateBatchScript, keys, args, "预占补偿", false);
+        executeBatchScript(stockCompensateBatchScript, keys, args, "预占补偿", false);
     }
 
     /**
@@ -108,7 +113,7 @@ public class RedisStockService {
         requireOrderNo(orderNo);
         List<String> keys = buildScriptKeys(RELEASE_DONE_PREFIX + orderNo, warehouseId, lines);
         List<String> args = buildQuantityArgs(lines);
-        executeBatchScript(warehouseId, stockCompensateReleaseBatchScript, keys, args, "释放补偿", false);
+        executeBatchScript(stockCompensateReleaseBatchScript, keys, args, "释放补偿", false);
     }
 
     /**
@@ -212,44 +217,36 @@ public class RedisStockService {
     }
 
     /**
-     * 执行批量库存 Lua 脚本；返回值 0/1 均视为成功（1 表示幂等重入）
+     * 执行批量库存 Lua 脚本。
+     *
+     * 注意：锁不由本方法持有。锁粒度已下沉到 SKU 维度，由上层
+     * {@link com.flash.wms.service.support.StockLockSupport#withSkuLocks} 统一加锁，
+     * 避免整仓串行化（原整仓锁导致吞吐恒定 96 QPS 不随并发扩展）。
+     *
+     * @return true 表示首次执行成功（0），false 表示幂等重入（1）
      */
-    private void executeBatchScript(Long warehouseId, RedisScript<Long> script,
-                                    List<String> keys, List<String> args, String action,
-                                    boolean reserveScript) {
-        String lockKey = "flash:lock:stock:batch:" + warehouseId;
-        RLock lock = redissonClient.getLock(lockKey);
-        try {
-            if (!lock.tryLock(3, 15, TimeUnit.SECONDS)) {
-                throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(), action + "繁忙，请稍后重试");
-            }
-            // 执行 Lua 脚本
-            Long result = stringRedisTemplate.execute(script, keys, args.toArray());
-            // 如果 Redis 响应为空，则抛出异常
-            if (result == null) {
-                throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(), action + " Redis 响应为空");
-            }
-            // 如果 Redis 响应为 1，则表示幂等重入，跳过重复操作
-            if (result == 1) {
-                log.info("[Redis幂等] {} 单据已处理，跳过重复操作: key={}", action, keys.get(0));
-                return;
-            }
-            // 如果 Redis 响应为 0，则表示成功
-            if (result == 0) {
-                return;
-            }
-            // 如果预占脚本且 Redis 响应为 -2，则表示库存不足
-            if (reserveScript && result == -2) {
-                throw new BusinessException(ResultCode.STOCK_NOT_ENOUGH);
-            }
-            throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), action + "参数非法");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(), action + "被中断");
-        } finally {
-            if (lock.isHeldByCurrentThread()) {
-                lock.unlock();
-            }
+    private boolean executeBatchScript(RedisScript<Long> script,
+                                       List<String> keys, List<String> args, String action,
+                                       boolean reserveScript) {
+        // 执行 Lua 脚本
+        Long result = stringRedisTemplate.execute(script, keys, args.toArray());
+        // 如果 Redis 响应为空，则抛出异常
+        if (result == null) {
+            throw new BusinessException(ResultCode.INTERNAL_ERROR.getCode(), action + " Redis 响应为空");
         }
+        // 如果 Redis 响应为 1，则表示幂等重入，跳过重复操作
+        if (result == 1) {
+            log.info("[Redis幂等] {} 单据已处理，跳过重复操作: key={}", action, keys.get(0));
+            return false;
+        }
+        // 如果 Redis 响应为 0，则表示首次成功
+        if (result == 0) {
+            return true;
+        }
+        // 如果预占脚本且 Redis 响应为 -2，则表示库存不足
+        if (reserveScript && result == -2) {
+            throw new BusinessException(ResultCode.STOCK_NOT_ENOUGH);
+        }
+        throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), action + "参数非法");
     }
 }
