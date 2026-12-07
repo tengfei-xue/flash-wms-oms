@@ -12,6 +12,7 @@ from app.agent.alert_scheduler import (
     start_alert_scheduler,
 )
 from app.api.alert_router import router as alert_router
+from app.api.agent_router import router as agent_router
 from app.api.ops_router import router as ops_router
 from app.api.rag_router import router as rag_router
 from app.api.ws_router import router as ws_router
@@ -88,6 +89,7 @@ def create_app() -> FastAPI:
     app.include_router(rag_router)
     app.include_router(ws_router)
     app.include_router(ops_router)
+    app.include_router(agent_router)
 
     # 添加健康检查路由
     @app.get("/health")
