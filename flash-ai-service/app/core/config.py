@@ -6,12 +6,18 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")# 配置文件
 
-    openai_api_key: str = "sk-f6a1df9546c840d19126999852bb587c"# OpenAI API Key
-    openai_api_base: str = "https://api.deepseek.com"
-    openai_model: str = "deepseek-v4-flash"# OpenAI 模型
+    # 优先读环境变量 OPENAI_API_KEY；仓库内不保留真实密钥
+    openai_api_key: str = ""# OpenAI API Key（用 OPENAI_API_KEY 环境变量注入）
+    openai_api_base: str = "https://api.siliconflow.cn/v1"
+    openai_model: str = "deepseek-ai/DeepSeek-V4.1-Flash"# OpenAI 模型
     flash_oms_base_url: str = "http://localhost:8082"# Flash OMS 基础 URL
     flash_wms_base_url: str = "http://localhost:8083"# Flash WMS 基础 URL
     flash_internal_rpc_secret: str = "flash-internal-rpc-shared-secret-2026-key"# Flash 内部 RPC 密钥
+
+    # 下游鉴权：网关仅认 JWT，AI 服务需自带服务账号登录换取 Token
+    flash_auth_base_url: str = "http://localhost:8081"# Auth 服务基础 URL
+    flash_service_username: str = "admin"# 服务账号
+    flash_service_password: str = "admin123"# 服务账号密码
 
     alert_schedule_minutes: int = 30# 预警调度分钟间隔
     alert_risk_threshold_days: int = 3# 预警风险阈值天数
@@ -23,6 +29,11 @@ class Settings(BaseSettings):
     log_level: str = "INFO"# 日志级别
     http_timeout_seconds: float = 15.0# HTTP 超时秒数
     llm_timeout_seconds: float = 60.0# LLM 超时秒数
+    # LLM 输出 token 上限：客服话术/预警摘要均为短文本。
+    # 注意：推理型模型会先消耗 reasoning_tokens 再输出正文。实测单批 8 个卡点时
+    # reasoning 可达 4800+ tokens，上限过小（如 2000）会截断 JSON 正文，
+    # 导致解析失败并降级。6000 可覆盖 reasoning + 批量决策正文。
+    llm_max_tokens: int = 6000
 
     # Redis（有密码时形如 redis://:123456@主机:6379/0）
     redis_url: str = "redis://:Xtf258369..@10.104.0.111:6379/8"# Redis URL
@@ -42,6 +53,13 @@ class Settings(BaseSettings):
     chroma_persist_dir: str = "./data/chroma_sop"# Chroma 持久化路径
     # 启动时是否 delete+重建集合；HA 副本应设 CHROMA_BUILD_ON_START=false，只读已有索引
     chroma_build_on_start: bool = True
+
+    # Embedding 模型：默认 all-MiniLM-L6-v2 为英文模型，中文短文本区分度差
+    # （正负样本相似度区间重叠），故改用中文优化的 Qwen3-Embedding。
+    # 留空则回落 Chroma 本地默认模型。
+    embedding_api_key: str = ""# Embedding API Key（留空则用本地默认模型）
+    embedding_api_base: str = "https://api.siliconflow.cn/v1"# Embedding API 地址
+    embedding_model: str = "Qwen/Qwen3-Embedding-0.6B"# Embedding 模型名
 
     # 预警推送：通用 Webhook；空则关闭
     alert_webhook_url: str = "http://localhost:8084/ai/alerts/webhook"

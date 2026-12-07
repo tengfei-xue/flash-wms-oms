@@ -1,4 +1,6 @@
+import asyncio
 import logging
+import time
 from typing import Any
 
 import httpx
@@ -12,6 +14,10 @@ logger = logging.getLogger(__name__)
 INTERNAL_SECRET_HEADER = "X-Flash-Internal-Secret"
 
 _http_client: httpx.AsyncClient | None = None
+
+# ---- 服务账号 JWT 缓存（网关只认 JWT，AI 服务需自行换取）----
+_token_cache: dict[str, Any] = {"token": "", "expire_at": 0.0}
+_token_lock = asyncio.Lock()
 
 
 def _format_transport_error(exc: httpx.TransportError) -> str:
@@ -59,6 +65,53 @@ def get_http_client() -> httpx.AsyncClient:
     return _http_client
 
 
+async def _fetch_service_token() -> str:
+    """用服务账号登录换取 JWT，结果带余量缓存。"""
+    async with _token_lock:
+        now = time.time()
+        if _token_cache["token"] and _token_cache["expire_at"] > now:
+            return _token_cache["token"]
+        client = get_http_client()
+        url = f"{settings.flash_auth_base_url.rstrip('/')}/auth/login"
+        try:
+            resp = await client.post(
+                url,
+                json={
+                    "username": settings.flash_service_username,
+                    "password": settings.flash_service_password,
+                },
+            )
+        except httpx.HTTPError as exc:
+            raise DownstreamError("auth", f"服务账号登录失败: {_format_transport_error(exc)}") from exc
+        if resp.status_code != 200:
+            raise DownstreamError("auth", f"服务账号登录 HTTP {resp.status_code}")
+        body = resp.json()
+        if body.get("code") != 200:
+            raise DownstreamError("auth", body.get("message", "服务账号登录被拒绝"))
+        data = body.get("data") or {}
+        token = data.get("token") or ""
+        if not token:
+            raise DownstreamError("auth", "登录响应缺少 token")
+        # 提前 5 分钟过期，避免边界失效
+        ttl = float(data.get("expiresIn") or 3600) - 300
+        _token_cache["token"] = token
+        _token_cache["expire_at"] = now + max(ttl, 60)
+        logger.info("服务账号 JWT 已刷新，有效期约 %.0fs", max(ttl, 60))
+        return token
+
+
+async def get_auth_headers() -> dict[str, str]:
+    """构造下游请求头：Internal Secret + Bearer JWT。"""
+    headers: dict[str, str] = {}
+    if settings.flash_internal_rpc_secret:
+        headers[INTERNAL_SECRET_HEADER] = settings.flash_internal_rpc_secret
+    try:
+        headers["Authorization"] = f"Bearer {await _fetch_service_token()}"
+    except DownstreamError as exc:
+        logger.warning("换取服务账号 JWT 失败: %s", exc.message)
+    return headers
+
+
 class BaseClient:
 
     def __init__(self, base_url: str, service_name: str) -> None:
@@ -67,7 +120,7 @@ class BaseClient:
 
 
     def _headers(self) -> dict[str, str]:
-        """获取请求头"""
+        """同步请求头（仅 Internal Secret；JWT 由异步方法补齐）"""
         headers: dict[str, str] = {}
         if settings.flash_internal_rpc_secret:
             headers[INTERNAL_SECRET_HEADER] = settings.flash_internal_rpc_secret
@@ -92,8 +145,9 @@ class BaseClient:
         """复用全局连接池发起 GET；TransportError 向上抛出供 tenacity 重试。"""
         url = f"{self.base_url}{path}"
         try:
-            # 使用全局连接池发起GET请求，并获取响应
-            response = await get_http_client().get(url, headers=self._headers())
+            # 使用全局连接池发起GET请求（携带 JWT + Internal Secret）
+            headers = await get_auth_headers()
+            response = await get_http_client().get(url, headers=headers)
         except httpx.TransportError:
             raise
         except httpx.HTTPError as exc:

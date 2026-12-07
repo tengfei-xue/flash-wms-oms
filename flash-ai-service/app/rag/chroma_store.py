@@ -28,7 +28,25 @@ _doc_index: dict[str, dict[str, Any]] = {}
 
 
 def _embedding_fn():
-    """构建默认 Embedding 函数（onnx miniLM，本地推理）。"""
+    """
+    构建 Embedding 函数。
+
+    背景：Chroma 默认的 all-MiniLM-L6-v2 是**英文模型**，用于中文短文本时
+    所有 SOP 的相似度都挤在 0.42~0.50 的噪声区间，正负样本无法区分
+    （离线评测实测：正面最低 0.484 / 负面最高 0.499，完全重叠）。
+    改用中文优化的 Qwen3-Embedding 后，正负样本分离度显著提升。
+
+    通过 OpenAI 兼容接口接入 SiliconFlow 的 Embedding API（复用现有 API Key）。
+    """
+    if settings.embedding_api_key and settings.embedding_model:
+        try:
+            return embedding_functions.OpenAIEmbeddingFunction(
+                api_key=settings.embedding_api_key,
+                api_base=settings.embedding_api_base,
+                model_name=settings.embedding_model,
+            )
+        except Exception as exc:
+            logger.warning("远程 Embedding 初始化失败，回退本地默认模型: %s", exc)
     return embedding_functions.DefaultEmbeddingFunction()
 
 

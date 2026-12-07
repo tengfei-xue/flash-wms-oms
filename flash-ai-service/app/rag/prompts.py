@@ -16,6 +16,8 @@ CS_ASSISTANT_PROMPT = """你是即时零售客服专家。根据订单上下文�
 约束：
 - 订单状态以 orderContext 为准，不得猜测；
 - SOP 为合规底线，不得承诺 SOP 禁止的内容（如具体到达时间）；
+- userReply 严格控制在 150 字以内，escalationEmail.body 严格控制在 100 字以内；
+- 直接输出最终 JSON，禁止输出任何推理过程、分析步骤或解释文字；
 - 输出必须为 JSON：{{"userReply":"...","escalationEmail":{{"subject":"...","body":"..."}}}}
 
 订单上下文：

@@ -19,5 +19,8 @@ def get_llm() -> ChatOpenAI:
         model=settings.openai_model,
         temperature=0.3,
         timeout=settings.llm_timeout_seconds,
-        max_retries=1, # 最大重试次数
+        max_retries=1,  # 最大重试次数
+        # 关键：客服话术/预警摘要属短文本任务，必须限制输出长度。
+        # 不设置时模型可能输出 1000+ reasoning tokens，导致延迟放大 20 倍以上。
+        max_tokens=settings.llm_max_tokens,
     )
