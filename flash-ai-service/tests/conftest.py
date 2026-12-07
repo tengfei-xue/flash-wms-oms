@@ -63,3 +63,72 @@ def fake_redis():
         "main.close_redis", side_effect=_close
     ):
         yield client
+
+
+class _FakeCursor:
+    """内存游标：支持 execute/fetchone/fetchall 最小子集。"""
+
+    def __init__(self) -> None:
+        self._result: list = []
+        self.rowcount = 0
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def execute(self, sql: str, args=None):
+        # /health 只执行 SELECT 1
+        self._result = [(1,)]
+
+    async def fetchone(self):
+        return self._result[0] if self._result else None
+
+    async def fetchall(self):
+        return self._result
+
+    async def close(self):
+        return None
+
+
+class _FakeConn:
+    def __init__(self) -> None:
+        self._cur = _FakeCursor()
+
+    def cursor(self):
+        return self._cur
+
+    def __await__(self):
+        async def _self():
+            return self
+
+        return _self().__await__()
+
+
+class _FakePool:
+    def acquire(self):
+        return _FakeConn()
+
+
+@pytest.fixture(autouse=True)
+def fake_mysql():
+    """MySQL 连接池替身：避免单测依赖真实数据库导致 /health 变 DEGRADED。"""
+    pool = _FakePool()
+
+    async def _init():
+        import app.clients.mysql_client as mysql_module
+
+        mysql_module._pool = pool
+
+    async def _close():
+        import app.clients.mysql_client as mysql_module
+
+        mysql_module._pool = None
+
+    with patch("app.clients.mysql_client.init_mysql", side_effect=_init), patch(
+        "app.clients.mysql_client.close_mysql", side_effect=_close
+    ), patch("main.init_mysql", side_effect=_init), patch(
+        "main.close_mysql", side_effect=_close
+    ):
+        yield pool
