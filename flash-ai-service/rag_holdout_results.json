@@ -1,0 +1,138 @@
+{
+  "positiveSamples": 11,
+  "negativeSamples": 2,
+  "recall@1": 90.91,
+  "recall@2": 90.91,
+  "recall@3": 90.91,
+  "mrr": 0.9091,
+  "negativeEmptyAccuracy": 100.0,
+  "details": [
+    {
+      "query": "外面下大雨了，外卖还能送吗",
+      "status": "DELIVERING",
+      "hitIds": [
+        "sop_weather_delay"
+      ],
+      "relevant": [
+        "sop_rider_shortage",
+        "sop_weather_delay"
+      ]
+    },
+    {
+      "query": "半天没骑手接，是不是没人送",
+      "status": "WAITING_RIDER",
+      "hitIds": [
+        "sop_rider_shortage",
+        "sop_weather_delay",
+        "sop_address_change"
+      ],
+      "relevant": [
+        "sop_rider_shortage"
+      ]
+    },
+    {
+      "query": "商家说仓库忙不过来，要等很久",
+      "status": "PICKING",
+      "hitIds": [
+        "sop_warehouse_overflow",
+        "sop_out_of_stock",
+        "sop_cancel_paid"
+      ],
+      "relevant": [
+        "sop_warehouse_overflow"
+      ]
+    },
+    {
+      "query": "下单后告诉我没货了怎么办",
+      "status": "ALLOCATING",
+      "hitIds": [
+        "sop_out_of_stock",
+        "sop_cancel_paid",
+        "sop_warehouse_overflow"
+      ],
+      "relevant": [
+        "sop_out_of_stock"
+      ]
+    },
+    {
+      "query": "送来的水果压坏了",
+      "status": "SIGNED",
+      "hitIds": [
+        "sop_damaged_item"
+      ],
+      "relevant": [
+        "sop_damaged_item"
+      ]
+    },
+    {
+      "query": "买的是可乐给我送了雪碧",
+      "status": "SIGNED",
+      "hitIds": [],
+      "relevant": [
+        "sop_wrong_item"
+      ]
+    },
+    {
+      "query": "超时这么久有什么补偿吗",
+      "status": "SIGNED",
+      "hitIds": [
+        "sop_refund_policy"
+      ],
+      "relevant": [
+        "sop_refund_policy"
+      ]
+    },
+    {
+      "query": "付完钱后悔了想退",
+      "status": "PAID",
+      "hitIds": [
+        "sop_cancel_paid"
+      ],
+      "relevant": [
+        "sop_cancel_paid"
+      ]
+    },
+    {
+      "query": "我想把收货地点换到公司",
+      "status": "PACKED",
+      "hitIds": [
+        "sop_address_change"
+      ],
+      "relevant": [
+        "sop_address_change"
+      ]
+    },
+    {
+      "query": "订单在配送环节出问题了，派送失败",
+      "status": "DELIVER_EXCEPTIONAL",
+      "hitIds": [
+        "sop_deliver_exception"
+      ],
+      "relevant": [
+        "sop_deliver_exception"
+      ]
+    },
+    {
+      "query": "库存锁定出错了，订单发不出去",
+      "status": "WMS_EXCEPTIONAL",
+      "hitIds": [
+        "sop_wms_exception"
+      ],
+      "relevant": [
+        "sop_wms_exception"
+      ]
+    },
+    {
+      "query": "能不能开增值税专用发票",
+      "status": "SIGNED",
+      "hitIds": [],
+      "relevant": []
+    },
+    {
+      "query": "我要投诉你们客服态度",
+      "status": "SIGNED",
+      "hitIds": [],
+      "relevant": []
+    }
+  ]
+}
