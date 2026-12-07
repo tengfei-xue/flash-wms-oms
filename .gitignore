@@ -1,0 +1,52 @@
+# ---------- 密钥与环境（严禁提交）----------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+nacos_config_export_*.zip
+
+# ---------- Java / Maven ----------
+target/
+*.class
+*.jar
+!jar/.gitkeep
+!**/wrapper/**/*.jar
+.mvn/wrapper/maven-wrapper.jar
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---------- Chroma 向量库（可重建，不入库）----------
+flash-ai-service/data/
+docs/perf/data/
+chroma.sqlite3
+
+# ---------- 日志 ----------
+logs/
+*.log
+
+# ---------- IDE ----------
+.idea/
+*.iml
+.vscode/
+
+# ---------- 容器数据卷 ----------
+middleware/
+docker-compose/data/
+
+# ---------- 压测产物 ----------
+docs/perf/*.jtl
+docs/perf/report/
+
+# ---------- 系统文件 ----------
+.DS_Store
+Thumbs.db
