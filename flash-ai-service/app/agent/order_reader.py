@@ -29,6 +29,45 @@ SCAN_STATUSES = (
 )
 
 
+async def fetch_order_detail_with_age(order_no: str) -> dict[str, Any]:
+    """
+    查询单个订单的创建时间与存活分钟数。
+
+    背景：OMS 的订单详情接口未暴露 createTime，导致 Agent 无法验证
+    「订单是否超过支付窗口」这一关键判据（由反思节点发现并指出）。
+    此处直接读业务库补全该字段。
+
+    Returns:
+        {"createTime": "...", "ageMinutes": int, "orderStatus": str}
+    """
+    pool = get_mysql_pool()
+    sql = """
+        SELECT order_no, order_status, create_time
+        FROM oms_order
+        WHERE order_no = %s AND deleted = 0
+        LIMIT 1
+    """
+    async with pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(sql, (order_no,))
+            row = await cur.fetchone()
+
+    if not row:
+        return {}
+
+    _, status, create_time = row
+    age = 0
+    if isinstance(create_time, datetime):
+        age = max(0, int((datetime.now() - create_time).total_seconds() // 60))
+
+    return {
+        "orderNo": row[0],
+        "orderStatus": status,
+        "createTime": create_time.strftime("%Y-%m-%d %H:%M:%S") if isinstance(create_time, datetime) else str(create_time),
+        "ageMinutes": age,
+    }
+
+
 async def fetch_candidate_orders(limit: int = 200) -> list[dict[str, Any]]:
     """
     拉取候选订单（含创建时间与预占汇总）。
