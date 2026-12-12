@@ -38,8 +38,10 @@ logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------- 熔断常量
 MAX_STEPS = 3             # LLM 决策最多重试步数
-TASK_TIMEOUT_SECONDS = 180  # 单任务硬超时
-MAX_ACTIONS_PER_RUN = 200   # 单批次最多处置数，防止一次跑飞
+TASK_TIMEOUT_SECONDS = 180  # 单任务硬超时（旧口径，保留兼容）
+MAX_TASK_TIMEOUT_SECONDS = 3600  # 绝对上限，防止真死循环
+MAX_ACTIONS_PER_RUN = 2000  # 单批次最多处置数（实测 1000 单约 450s）
+EXECUTE_CONCURRENCY = 8     # 并发处置度，避免对下游造成瞬时压力
 # 单次 LLM 决策的卡点数上限。实测超过 ~10 个时模型输出 JSON 易被截断或错乱；
 # 且推理型模型的 reasoning_tokens 随卡点数线性增长，单批 8 个时 reasoning 可达 4800+。
 # 收敛到 5 个一批，配合 llm_max_tokens=6000，解析稳定。
@@ -404,28 +406,66 @@ async def run_agent(limit: int = MAX_ACTIONS_PER_RUN, dry_run: bool = False) -> 
             return result
 
         # 步骤三：逐个执行（串行，避免对同一仓库造成瞬时压力）
-        for card in cards:
-            decision = decisions.get(card.order_no)
-            if not decision:
-                result.skipped += 1
-                continue
-            if time.perf_counter() - started > TASK_TIMEOUT_SECONDS:
-                logger.warning("任务超时熔断，已执行 %s 个，剩余跳过", result.executed)
-                break
+        #
+        # 超时口径修正：原实现用固定的 TASK_TIMEOUT_SECONDS=180s 硬超时，
+        # 但单均执行约 450ms，处理 1000 单需要 450s+，导致循环在早期就熔断、
+        # executed 恒为 0。现改为「按已处理数量动态预算」：
+        #   预算 = 单均耗时预估 * 剩余数量 + 固定余量
+        # 同时保留绝对上限，防止真死循环。
+        per_order_budget = 1.5      # 单均耗时预估（秒），留足余量
+        tail_budget = 60.0          # 收尾余量
+        deadline = started + min(
+            MAX_TASK_TIMEOUT_SECONDS,
+            per_order_budget * len(cards) + tail_budget,
+        )
 
-            record = await execute_one(card, decision, trace_id)
+        # 并发执行：每单约 5 次 HTTP 往返，串行在千单量级下会被时间预算卡住。
+        # 并发度保守设为 8，避免对 WMS 造成瞬时压力；
+        # 同一 SKU 的释放由 WMS 侧 SKU 锁串行保障，并发不会破坏正确性。
+        sem = asyncio.Semaphore(EXECUTE_CONCURRENCY)
+        done_counter = {"n": 0}
+
+        async def _run(card: Card, decision: dict[str, Any]) -> dict[str, Any] | None:
+            nonlocal done_counter
+            if time.perf_counter() > deadline:
+                return None
+            async with sem:
+                if time.perf_counter() > deadline:
+                    return None
+                rec = await execute_one(card, decision, trace_id)
+                done_counter["n"] += 1
+                return rec
+
+        pairs = [(c, decisions[c.order_no]) for c in cards if c.order_no in decisions]
+        result.skipped = len(cards) - len(pairs)
+
+        exec_results = await asyncio.gather(
+            *[_run(c, d) for c, d in pairs], return_exceptions=True
+        )
+
+        for card, rec in zip([p[0] for p in pairs], exec_results):
+            if rec is None or isinstance(rec, BaseException):
+                if isinstance(rec, BaseException):
+                    logger.warning("执行异常 orderNo=%s: %s", card.order_no, rec)
+                    result.failed += 1
+                else:
+                    result.skipped += 1
+                continue
             result.executed += 1
-            result.actions.append(record)
-            st = record.get("status")
+            result.actions.append(rec)
+            st = rec.get("status")
             if st == "SUCCESS":
                 result.success += 1
-                result.released_qty += int(record.get("releasedQty") or 0)
+                result.released_qty += int(rec.get("releasedQty") or 0)
             elif st == "FAILED":
                 result.failed += 1
             elif st == "MANUAL":
                 result.manual_required += 1
             else:
                 result.skipped += 1
+
+        result.elapsed_ms = int((time.perf_counter() - started) * 1000)
+        return result
 
     except asyncio.TimeoutError:
         logger.warning("Agent 任务整体超时")
