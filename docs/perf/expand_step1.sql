@@ -1,0 +1,17 @@
+INSERT INTO mdm_sku (sku_code, sku_name, category_code, unit, sale_price, status, create_time, update_time, deleted)
+SELECT
+  CONCAT('SKU', LPAD(t.n, 3, '0')),
+  CONCAT('TEST ITEM ', t.n),
+  'CAT_TEST',
+  'pc',
+  9.90,
+  1, NOW(), NOW(), 0
+FROM (
+  SELECT 3 + a.N + b.N * 10 AS n
+  FROM (SELECT 0 AS N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4
+        UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a
+  CROSS JOIN
+       (SELECT 0 AS N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4
+        UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b
+) t
+WHERE NOT EXISTS (SELECT 1 FROM mdm_sku s WHERE s.sku_code = CONCAT('SKU', LPAD(t.n, 3, '0')));

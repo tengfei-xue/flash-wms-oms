@@ -1,0 +1,23 @@
+INSERT INTO oms_order
+(order_no, channel_code, warehouse_id, user_id, order_status, pay_status,
+ total_amount, pay_amount, item_count, total_qty,
+ remark, create_time, update_time, deleted, version)
+SELECT
+  CONCAT('AGENTPT', LPAD(t.n, 6, '0')),
+  'SELF', 1, 1, 'PENDING_PAYMENT', 0,
+  9.90, 9.90, 1, 1,
+  'agent load test',
+  DATE_SUB(NOW(), INTERVAL (200 + t.n % 500) MINUTE),
+  NOW(), 0, 0
+FROM (
+  SELECT a.N + b.N * 10 + c.N * 100 + 1 AS n
+  FROM (SELECT 0 AS N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4
+        UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a
+  CROSS JOIN
+       (SELECT 0 AS N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4
+        UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b
+  CROSS JOIN
+       (SELECT 0 AS N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4
+        UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) c
+) t
+WHERE NOT EXISTS (SELECT 1 FROM oms_order o WHERE o.order_no = CONCAT('AGENTPT', LPAD(t.n, 6, '0')));

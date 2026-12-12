@@ -1,0 +1,61 @@
+{
+  "meta": {
+    "base": "http://127.0.0.1:8010",
+    "limit": 1000
+  },
+  "before": {
+    "totalLocked": 1201,
+    "totalAvailable": 508799,
+    "skuCount": 102,
+    "lockedSkuCount": 102
+  },
+  "run": {
+    "detected": 1000,
+    "decisions": 1000,
+    "executed": 1000,
+    "success": 1000,
+    "failed": 0,
+    "skipped": 0,
+    "releasedQty": 1000,
+    "llmUsed": true,
+    "llmSteps": 1,
+    "wallSeconds": 594.2,
+    "avgMsPerOrder": 594.2
+  },
+  "after": {
+    "totalLocked": 201,
+    "totalAvailable": 509799,
+    "skuCount": 102,
+    "lockedSkuCount": 87
+  },
+  "inventoryDelta": {
+    "lockedDelta": -1000,
+    "availableDelta": 1000
+  },
+  "statsBefore": {
+    "windowHours": 1,
+    "totalActions": 50,
+    "success": 50,
+    "failed": 0,
+    "skipped": 0,
+    "byRiskLevel": {
+      "L1_AUTO": 50
+    },
+    "releasedQty": 50,
+    "autoSuccessRate": 100.0,
+    "manualInterventionRate": 0.0
+  },
+  "statsAfter": {
+    "windowHours": 1,
+    "totalActions": 1050,
+    "success": 1050,
+    "failed": 0,
+    "skipped": 0,
+    "byRiskLevel": {
+      "L1_AUTO": 1050
+    },
+    "releasedQty": 1050,
+    "autoSuccessRate": 100.0,
+    "manualInterventionRate": 0.0
+  }
+}
