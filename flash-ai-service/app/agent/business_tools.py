@@ -12,6 +12,7 @@ Agent 业务工具层：把 WMS / OMS 的真实写接口封装为可调用工具
 from __future__ import annotations
 
 import logging
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -253,6 +254,83 @@ ACTION_TOOLS = {
     "RELEASE_RESERVE": tool_release_reserve,
     "RETRY_DELIVER": tool_retry_deliver,
 }
+
+
+# ------------------------------------------------------------------ 补货任务
+async def create_replenishment_task(
+    warehouse_id: int,
+    sku_code: str,
+    suggested_qty: int,
+    current_qty: int = 0,
+    risk_level: str = "WARNING",
+    reason: str = "",
+    trace_id: str = "",
+) -> ToolResult:
+    """
+    创建补货任务（真实落库，非文字建议）。
+
+    执行保障：
+      - 数量校验：建议补货量必须 > 0
+      - 幂等：同一 (warehouse, sku) 若已有 PENDING 任务则复用，不重复创建
+      - 后置回查：写入后查回记录确认存在
+    """
+    if suggested_qty <= 0:
+        return ToolResult(False, "CREATE_REPLENISHMENT",
+                          f"建议补货量必须大于 0，实际 {suggested_qty}")
+
+    from app.clients.mysql_client import get_mysql_pool
+
+    pool = get_mysql_pool()
+    try:
+        async with pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                # 幂等：同仓同 SKU 已有待处理任务则复用
+                await cur.execute(
+                    """
+                    SELECT task_no, suggested_qty FROM wms_replenishment_task
+                    WHERE warehouse_id=%s AND sku_code=%s AND status='PENDING' AND deleted=0
+                    LIMIT 1
+                    """,
+                    (warehouse_id, sku_code),
+                )
+                exist = await cur.fetchone()
+                if exist:
+                    task_no, qty = exist[0], exist[1]
+                    return ToolResult(
+                        True, "CREATE_REPLENISHMENT",
+                        f"已存在待处理补货任务 {task_no}（建议量 {qty}），幂等复用",
+                        {"taskNo": task_no, "suggestedQty": qty, "reused": True},
+                    )
+
+                task_no = "RPL" + uuid.uuid4().hex[:16].upper()
+                await cur.execute(
+                    """
+                    INSERT INTO wms_replenishment_task
+                    (task_no, warehouse_id, sku_id, sku_code, suggested_qty,
+                     current_qty, risk_level, source, status, reason, trace_id)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,'AGENT','PENDING',%s,%s)
+                    """,
+                    (task_no, warehouse_id, None, sku_code, suggested_qty,
+                     current_qty, risk_level, (reason or "")[:512], trace_id or None),
+                )
+                # 后置回查
+                await cur.execute(
+                    "SELECT task_no, status FROM wms_replenishment_task WHERE task_no=%s",
+                    (task_no,),
+                )
+                back = await cur.fetchone()
+                if not back:
+                    return ToolResult(False, "CREATE_REPLENISHMENT",
+                                      "写入后回查未找到记录，判定未生效")
+                return ToolResult(
+                    True, "CREATE_REPLENISHMENT",
+                    f"已创建补货任务 {back[0]}（状态 {back[1]}，建议补 {suggested_qty} 件）",
+                    {"taskNo": back[0], "status": back[1],
+                     "suggestedQty": suggested_qty, "verified": True},
+                )
+    except Exception as exc:
+        logger.warning("创建补货任务失败: %s", exc)
+        return ToolResult(False, "CREATE_REPLENISHMENT", f"落库失败: {type(exc).__name__}: {exc}")
 
 
 async def execute_action(action: str, order_no: str, reason: str = "") -> ToolResult:
