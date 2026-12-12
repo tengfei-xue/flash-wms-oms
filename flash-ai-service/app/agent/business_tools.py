@@ -70,7 +70,7 @@ async def tool_query_reserve(order_no: str) -> list[dict[str, Any]]:
     url = f"{settings.flash_wms_base_url.rstrip('/')}/inventory/reserve/order/{order_no}"
     resp = await client.get(url, headers=await get_auth_headers())
     if resp.status_code != 200:
-        return []
+        raise DownstreamError("wms", f"查预占 HTTP {resp.status_code}")
     body = resp.json()
     data = body.get("data")
     return data if isinstance(data, list) else []
@@ -195,7 +195,12 @@ async def tool_release_reserve(order_no: str, reason: str = "Agent 自动释放�
                 {"verified": False, "stillLocked": len(still_locked)},
             )
     except Exception as exc:
-        logger.warning("释放后回查失败（不影响判定成功）: %s", exc)
+        logger.warning("释放已提交，但回查失败，判定 UNKNOWN，订单 %s: %s", order_no, exc)
+        return ToolResult(
+            False, "RELEASE_RESERVE",
+            "释放已提交，但回查失败，结果未知，需上层复核",
+            {"verified": None, "status": "UNKNOWN"},
+        )
 
     return ToolResult(True, "RELEASE_RESERVE", "预占已释放并回查确认", {"verified": True})
 

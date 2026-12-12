@@ -73,6 +73,44 @@ async def test_release_rejected_when_inventory_inconsistent():
 
 # ---------------------------------------------------------------- 执行后回查
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "recheck",
+    [
+        pytest.param(Exception("network"), id="query_exception"),
+        pytest.param(MagicMock(status_code=503), id="http_503"),
+    ],
+)
+async def test_release_submitted_but_recheck_failed_returns_unknown(recheck):
+    """释放已提交，但回查异常或 HTTP 非 200 → 结果未知，需复核"""
+    reserve_resp = MagicMock(status_code=200)
+    reserve_resp.json.return_value = {
+        "code": 200,
+        "data": [{"reserveStatus": "LOCKED", "reserveQty": 1, "skuCode": "SKU001"}],
+    }
+    stats_resp = MagicMock(status_code=200)
+    stats_resp.json.return_value = {
+        "data": [{"skuCode": "SKU001", "warehouseId": 1, "lockedQty": 10}]
+    }
+    post_resp = MagicMock(status_code=200)
+    post_resp.json.return_value = {"code": 200}
+
+    with patch(
+        "app.agent.business_tools.tool_query_order",
+        new=AsyncMock(return_value={"orderNo": "ORD1", "status": "PENDING_PAYMENT", "warehouseId": 1}),
+    ), patch(
+        "app.agent.business_tools.get_auth_headers", new=AsyncMock(return_value={})
+    ), patch("app.agent.business_tools.get_http_client") as client:
+        client.return_value.get = AsyncMock(side_effect=[reserve_resp, stats_resp, recheck])
+        client.return_value.post = AsyncMock(return_value=post_resp)
+        result = await tool_release_reserve("ORD1")
+
+    client.return_value.post.assert_awaited_once()
+    assert result.ok is False
+    assert result.data["verified"] is None
+    assert result.data["status"] == "UNKNOWN"
+
+
+@pytest.mark.asyncio
 async def test_release_fails_verify_when_still_locked():
     """
     接口返回 200 但回查仍有 LOCKED → 判定未生效。
