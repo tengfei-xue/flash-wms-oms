@@ -51,7 +51,7 @@ public class StockReleaseService {
      * 锁策略与预占侧一致：按 SKU 维度加锁（升序加、逆序放），不同 SKU 可并行，
      * 避免原整仓锁造成的吞吐上限。
      */
-    public void release(StockReleaseRequest request) {
+    public int release(StockReleaseRequest request) {
         //首先根据订单号查询出所有锁定的库存
         List<WmsInventoryReserve> locked = listLocked(request.getOrderNo());
         if (locked.isEmpty()) {
@@ -63,7 +63,7 @@ public class StockReleaseService {
             if (deducted != null && deducted > 0) {
                 log.info("[释放幂等] 订单 {} 仅有 DEDUCTED 记录，出库已确认，取消不冲正", request.getOrderNo());
             }
-            return;
+            return 0;
         }
         //获取该订单中的所有SKU的仓库ID
         Long warehouseId = locked.get(0).getWarehouseId();
@@ -72,19 +72,28 @@ public class StockReleaseService {
                 .distinct()
                 .toList();
 
-        stockLockSupport.withSkuLocks(
+        return stockLockSupport.withSkuLocks(
                 warehouseId, skuCodes,
                 LOCK_WAIT_SECONDS, LOCK_LEASE_SECONDS, "库存释放",
                 () -> {
-                    doRelease(warehouseId, request, locked);
-                    return null;
+                    List<WmsInventoryReserve> current = listLocked(request.getOrderNo());
+                    if (current.isEmpty()) {
+                        return 0;
+                    }
+                    for (WmsInventoryReserve row : current) {
+                        if (!warehouseId.equals(row.getWarehouseId()) || !skuCodes.contains(row.getSkuCode())
+                                || row.getReserveQty() == null || row.getReserveQty() <= 0) {
+                            throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), "预占范围或数量异常");
+                        }
+                    }
+                    return doRelease(warehouseId, request, current);
                 });
     }
 
     /**
      * 在 SKU 锁保护下执行释放：先 Redis 回加，再 DB 解锁
      */
-    private void doRelease(Long warehouseId, StockReleaseRequest request,
+    private int doRelease(Long warehouseId, StockReleaseRequest request,
                            List<WmsInventoryReserve> locked) {
         //构建 Redis 操作的库存行项目列表
         List<ReserveLineItem> redisLines = buildRedisLines(locked);
@@ -93,12 +102,11 @@ public class StockReleaseService {
         boolean redisDone = false;
         try {
             // 先执行 Redis 库存回加
-            redisStockService.batchIncrAvailable(warehouseId, request.getOrderNo(), redisLines);
-            redisDone = true;
+            redisDone = redisStockService.batchIncrAvailable(warehouseId, request.getOrderNo(), redisLines);
             // Redis 已成功后，用编程式事务（TransactionTemplate）包住 DB 多行更新。
             // 不用本类方法上的 @Transactional：releaseDb 是 private 自调用，Spring AOP 代理进不来，注解会失效。
             TransactionTemplate tx = new TransactionTemplate(platformTransactionManager);
-            tx.executeWithoutResult(status -> releaseDb(request));
+            return tx.execute(status -> releaseDb(request, locked));
         } catch (RuntimeException ex) {
             if (redisDone) {
                 log.error("[释放补偿] Redis 已回加但 DB 失败，扣回 Redis 并清 release:done: orderNo={}",
@@ -112,12 +120,8 @@ public class StockReleaseService {
     /**
      * 事务内：LOCKED → 三账解锁 + 流水 UNLOCK + reserve=RELEASED
      */
-    private void releaseDb(StockReleaseRequest request) {
-        List<WmsInventoryReserve> reserves = listLocked(request.getOrderNo());
-        if (reserves.isEmpty()) {
-            // 并发下另一线程可能已释放完毕，DB 侧幂等成功
-            return;
-        }
+    private int releaseDb(StockReleaseRequest request, List<WmsInventoryReserve> reserves) {
+        int releasedQty = 0;
         String reason = request.getReason() != null ? request.getReason() : "订单取消释放";
         // 操作人：请求体 > SecurityContext > 0（系统）
         long operatorId = OperatorSupport.resolve(request.getOperatorId());
@@ -125,10 +129,17 @@ public class StockReleaseService {
             // 释放库存            
             unlockInventoryWithRetry(reserve, request.getOrderNo(), reason, operatorId);
             // 更新库存预占状态
-            reserve.setReserveStatus(ReserveStatus.RELEASED.name());
-            // 更新库存预占记录
-            inventoryReserveMapper.updateById(reserve);
+            int changed = inventoryReserveMapper.update(null,
+                    new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<WmsInventoryReserve>()
+                            .eq(WmsInventoryReserve::getId, reserve.getId())
+                            .eq(WmsInventoryReserve::getReserveStatus, ReserveStatus.LOCKED.name())
+                            .set(WmsInventoryReserve::getReserveStatus, ReserveStatus.RELEASED.name()));
+            if (changed != 1) {
+                throw new BusinessException(ResultCode.DUPLICATE_REQUEST.getCode(), "预占状态发生变化");
+            }
+            releasedQty = Math.addExact(releasedQty, reserve.getReserveQty());
         }
+        return releasedQty;
     }
 
     /**
@@ -137,9 +148,12 @@ public class StockReleaseService {
     private void unlockInventoryWithRetry(WmsInventoryReserve reserve, String orderNo, String reason, long operatorId) {
         for (int attempt = 1; attempt <= VERSION_RETRY_MAX; attempt++) {
             WmsInventory inv = findInventory(reserve.getWarehouseId(), reserve.getSkuCode());
+            if (inv.getLockedQty() == null || inv.getLockedQty() < reserve.getReserveQty()) {
+                throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), "库存锁定量小于待释放数量");
+            }
             WmsInventory before = copy(inv);
             inv.setLockedQty(inv.getLockedQty() - reserve.getReserveQty());
-            inv.setAvailableQty(inv.getAvailableQty() + reserve.getReserveQty());
+            inv.setAvailableQty(Math.addExact(inv.getAvailableQty(), reserve.getReserveQty()));
             int updated = inventoryMapper.updateById(inv);
             // 库存释放成功后，记录库存流水
             if (updated > 0) {

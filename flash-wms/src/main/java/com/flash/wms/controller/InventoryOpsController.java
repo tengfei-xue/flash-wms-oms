@@ -17,6 +17,7 @@ import com.flash.wms.service.inventory.StockInboundAdjustService;
 import com.flash.wms.service.inventory.StockReleaseService;
 import com.flash.wms.service.inventory.StockReserveService;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -81,8 +82,8 @@ public class InventoryOpsController {
      */
     @PostMapping("/release")
     @PreAuthorize(PermissionExpressions.WMS_INVENTORY_WRITE)
-    public Result<Void> release(@Valid @RequestBody StockReleaseRequest request) {
-        stockReleaseService.release(request);
+    public Result<Void> release(@Valid @RequestBody StockReleaseRequest request, HttpServletResponse response) {
+        response.setIntHeader("X-Released-Qty", stockReleaseService.release(request));
         return Result.success();
     }
 
