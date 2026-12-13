@@ -29,9 +29,10 @@ def _dump(obj: Any) -> str | None:
     if obj is None:
         return None
     try:
-        return json.dumps(obj, ensure_ascii=False)[:512]
+        value = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+        return value if len(value) <= 512 else '{"truncated":true}'
     except Exception:
-        return str(obj)[:512]
+        return '{}'
 
 
 async def insert_action(
@@ -75,7 +76,7 @@ async def finish_action(
     after_state: Any = None,
     elapsed_ms: int | None = None,
 ) -> None:
-    """更新动作终态（SUCCESS / FAILED / SKIPPED）"""
+    """记录执行结果，未知状态不等于验证失败。"""
     pool = get_mysql_pool()
     async with pool.acquire() as conn:
         async with conn.cursor() as cur:
@@ -84,11 +85,55 @@ async def finish_action(
                 UPDATE ai_agent_action_log
                 SET status=%s, verify_result=%s, after_state=%s,
                     error_msg=%s, elapsed_ms=%s
-                WHERE action_id=%s
+                WHERE action_id=%s AND status IN ('EXECUTING','PLANNED')
                 """,
-                (status, 1 if ok else 0, _dump(after_state),
+                (status, None if status in ('UNKNOWN', 'SKIPPED') else int(ok), _dump(after_state),
                  None if ok else (detail or "")[:512], elapsed_ms, action_id),
             )
+            if cur.rowcount == 0:
+                raise RuntimeError("审计动作不存在或已结束")
+
+
+async def save_release_target(action_id: str, fingerprint: str) -> None:
+    async with get_mysql_pool().acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "UPDATE ai_agent_action_log SET before_state=JSON_SET(COALESCE(before_state,'{}'), "
+                "'$.target',%s) WHERE action_id=%s AND status='EXECUTING'", (fingerprint, action_id),
+            )
+            if cur.rowcount != 1:
+                raise RuntimeError("无法持久化释放目标")
+
+
+async def pending_reviews():
+    async with get_mysql_pool().acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute("""
+                SELECT action_id,plan_action,order_no,status,before_state,after_state,update_time
+                FROM ai_agent_action_log
+                WHERE (status='UNKNOWN' AND update_time <= NOW() - INTERVAL 1 MINUTE)
+                   OR (status='EXECUTING' AND update_time <= NOW() - INTERVAL 3 MINUTE)
+                ORDER BY update_time,id LIMIT 30
+            """)
+            return await cur.fetchall()
+
+
+async def record_review(action_id, previous, updated, status, data):
+    async with get_mysql_pool().acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute("""
+                UPDATE ai_agent_action_log SET status=%s,after_state=%s,verify_result=%s,
+                  update_time=NOW(),error_msg=IF(%s='SUCCESS',NULL,COALESCE(error_msg,'执行中断，待复核'))
+                WHERE action_id=%s AND status=%s AND update_time=%s
+            """, (status, _dump(data), 1 if status == 'SUCCESS' else None, status, action_id, previous, updated))
+
+
+async def replenishment_exists(action_id):
+    async with get_mysql_pool().acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute("SELECT 1 FROM wms_replenishment_task WHERE trace_id=%s AND deleted=0 LIMIT 1",
+                              (action_id,))
+            return bool(await cur.fetchone())
 
 
 async def fetch_recent_actions(limit: int = 50) -> list[dict[str, Any]]:
@@ -153,7 +198,8 @@ async def action_stats(hours: int = 24) -> dict[str, Any]:
             # 累计释放的库存件数（成功执行的 RELEASE_RESERVE）
             await cur.execute(
                 """
-                SELECT COALESCE(SUM(CAST(JSON_EXTRACT(before_state,'$.reserveQty') AS SIGNED)),0)
+                SELECT COALESCE(SUM(CASE WHEN JSON_VALID(after_state)
+                  THEN CAST(JSON_EXTRACT(after_state,'$.releasedQty') AS SIGNED) ELSE 0 END),0)
                 FROM ai_agent_action_log
                 WHERE create_time >= %s AND plan_action='RELEASE_RESERVE' AND status='SUCCESS'
                 """,
@@ -165,13 +211,16 @@ async def action_stats(hours: int = 24) -> dict[str, Any]:
     total = sum(by_status.values())
     success = by_status.get("SUCCESS", 0)
     failed = by_status.get("FAILED", 0)
-    manual = by_risk.get("L3_MANUAL", 0)
+    manual = by_risk.get("L3_MANUAL", 0) + by_status.get("MANUAL_REQUIRED", 0)
 
     return {
         "windowHours": hours,
         "totalActions": total,
         "success": success,
         "failed": failed,
+        "unknown": by_status.get("UNKNOWN", 0),
+        "executing": by_status.get("EXECUTING", 0),
+        "manualRequired": manual,
         "skipped": by_status.get("SKIPPED", 0),
         "byRiskLevel": by_risk,
         "releasedQty": released_qty,

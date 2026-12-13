@@ -12,15 +12,22 @@ Agent 业务工具层：把 WMS / OMS 的真实写接口封装为可调用工具
 from __future__ import annotations
 
 import logging
+import hashlib
+import json
+from contextvars import ContextVar
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
 from app.clients.base import get_auth_headers, get_http_client
 from app.core.config import settings
 from app.core.exceptions import DownstreamError
+from app.agent.fulfillment_cards import PAYMENT_WINDOW_MINUTES
+from app.agent import order_reader
 
 logger = logging.getLogger(__name__)
+active_action = ContextVar("active_action", default=None)
 
 
 @dataclass
@@ -34,6 +41,30 @@ class ToolResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {"ok": self.ok, "action": self.action, "detail": self.detail, "data": self.data or {}}
+
+
+def unknown(action: str, detail: str) -> ToolResult:
+    return ToolResult(False, action, detail, {"verified": None, "status": "UNKNOWN"})
+
+
+def _rows(resp, label: str) -> list[dict[str, Any]]:
+    if resp.status_code != 200:
+        raise DownstreamError("wms", f"{label} HTTP {resp.status_code}")
+    body = resp.json()
+    rows = body.get("data")
+    if body.get("code") != 200 or not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise DownstreamError("wms", f"{label}失败或数据格式异常")
+    return rows
+
+
+def _targets(rows):
+    return Counter((row.get("id"), row.get("reserveNo"), row.get("warehouseId"),
+                    row["skuCode"], int(row["reserveQty"])) for row in rows)
+
+
+def reserve_fingerprint(rows) -> str:
+    identities = sorted(json.dumps(key, ensure_ascii=False) for key in _targets(rows).elements())
+    return hashlib.sha256(json.dumps(identities).encode()).hexdigest()
 
 
 # ------------------------------------------------------------------ 只读工具
@@ -55,10 +86,7 @@ async def tool_query_inventory(warehouse_id: int, sku_code: str) -> dict[str, An
     client = get_http_client()
     url = f"{settings.flash_wms_base_url.rstrip('/')}/inventory/stats"
     resp = await client.get(url, headers=await get_auth_headers())
-    if resp.status_code != 200:
-        raise DownstreamError("wms", f"查库存 HTTP {resp.status_code}")
-    body = resp.json()
-    items = body.get("data") or []
+    items = _rows(resp, "查库存")
     for item in items:
         if item.get("skuCode") == sku_code and int(item.get("warehouseId") or 0) == int(warehouse_id):
             return item
@@ -70,11 +98,7 @@ async def tool_query_reserve(order_no: str) -> list[dict[str, Any]]:
     client = get_http_client()
     url = f"{settings.flash_wms_base_url.rstrip('/')}/inventory/reserve/order/{order_no}"
     resp = await client.get(url, headers=await get_auth_headers())
-    if resp.status_code != 200:
-        raise DownstreamError("wms", f"查预占 HTTP {resp.status_code}")
-    body = resp.json()
-    data = body.get("data")
-    return data if isinstance(data, list) else []
+    return _rows(resp, "查预占")
 
 
 # ------------------------------------------------------------------ 一致性校验
@@ -93,17 +117,18 @@ async def _check_release_consistency(
         client = get_http_client()
         url = f"{settings.flash_wms_base_url.rstrip('/')}/inventory/stats"
         resp = await client.get(url, headers=await get_auth_headers())
-        if resp.status_code != 200:
-            return None  # 查不到库存就不阻断，交由 WMS 自身校验
-        items = (resp.json() or {}).get("data") or []
+        items = _rows(resp, "查库存")
     except Exception:
-        return None
+        return "库存统计不可用，拒绝自动释放"
 
     # 按 SKU 汇总待释放量
     need: dict[str, int] = {}
     for r in locked:
         sku = str(r.get("skuCode") or "")
-        need[sku] = need.get(sku, 0) + int(r.get("reserveQty") or 0)
+        qty = int(r.get("reserveQty") or 0)
+        if not sku or qty <= 0 or warehouse_id is None or r.get("warehouseId", warehouse_id) != warehouse_id:
+            return "预占数量、SKU 或仓库异常"
+        need[sku] = need.get(sku, 0) + qty
 
     for sku, qty in need.items():
         for item in items:
@@ -117,6 +142,9 @@ async def _check_release_consistency(
                     f"SKU {sku} 当前 lockedQty={locked_qty} 小于待释放 {qty}，"
                     f"库存与预占记录不一致（疑似库存被重置），拒绝释放以避免账实错乱"
                 )
+            break
+        else:
+            return f"未找到对应库存：{sku}"
     return None
 
 
@@ -149,17 +177,29 @@ async def tool_release_reserve(order_no: str, reason: str = "Agent 自动释放�
     try:
         reserves = await tool_query_reserve(order_no)
     except Exception as exc:
-        logger.warning("查询预占失败，继续尝试释放: %s", exc)
-        reserves = []
+        return ToolResult(False, "RELEASE_RESERVE", f"前置校验失败：查预占异常 {exc}")
     locked = [r for r in reserves if str(r.get("reserveStatus") or "").upper() == "LOCKED"]
-    if reserves and not locked:
+    if reserves and all(row.get("reserveStatus") == "RELEASED" for row in reserves):
         return ToolResult(True, "RELEASE_RESERVE", "预占已是释放态，幂等跳过（无需重复执行）", {"skipped": True})
+
+    try:
+        snapshot = await order_reader.fetch_order_detail_with_age(order_no)
+        if (snapshot.get("orderStatus") != "PENDING_PAYMENT" or order.get("payStatus", 0) != 0
+                or snapshot.get("ageMinutes", 0) < PAYMENT_WINDOW_MINUTES):
+            return ToolResult(False, "RELEASE_RESERVE", "前置校验拒绝：未超过支付窗口或订单状态已变化")
+    except Exception as exc:
+        return ToolResult(False, "RELEASE_RESERVE", f"无法确认支付窗口：{exc}")
+    if not locked or any(row.get("reserveStatus") not in ("LOCKED", "RELEASED") for row in reserves):
+        return ToolResult(False, "RELEASE_RESERVE", "前置校验拒绝：预占缺失或状态冲突")
 
     # --- 库存一致性前置校验：锁定量必须 >= 待释放量，否则拒绝执行 ---
     # 场景：库存被外部重置（如压测前手工清账）但预占记录未同步衰减，
     # 此时释放会把 locked_qty 打成负数，破坏三账。必须在写前拦住。
     warehouse_id = order.get("warehouseId")
-    consistency_issue = await _check_release_consistency(order_no, locked, warehouse_id)
+    try:
+        consistency_issue = await _check_release_consistency(order_no, locked, warehouse_id)
+    except (TypeError, ValueError):
+        consistency_issue = "库存字段格式异常"
     if consistency_issue:
         return ToolResult(
             False, "RELEASE_RESERVE",
@@ -170,20 +210,12 @@ async def tool_release_reserve(order_no: str, reason: str = "Agent 自动释放�
     # --- 执行 ---
     client = get_http_client()
     url = f"{settings.flash_wms_base_url.rstrip('/')}/inventory/release"
-    try:
-        resp = await client.post(
-            url,
-            json={"orderNo": order_no, "reason": reason},
-            headers=await get_auth_headers(),
-        )
-    except Exception as exc:
-        return ToolResult(False, "RELEASE_RESERVE", f"调用异常：{type(exc).__name__}: {exc}")
-
-    if resp.status_code != 200:
-        return ToolResult(False, "RELEASE_RESERVE", f"HTTP {resp.status_code}: {resp.text[:160]}")
-    body = resp.json()
-    if body.get("code") != 200:
-        return ToolResult(False, "RELEASE_RESERVE", f"业务失败：{body.get('message')}")
+    if active_action.get():
+        from app.repositories.agent_action_repo import save_release_target
+        await save_release_target(active_action.get(), reserve_fingerprint(reserves))
+    response = await _submit(client, url, {"orderNo": order_no, "reason": reason}, "RELEASE_RESERVE")
+    if isinstance(response, ToolResult):
+        return response
 
     # --- 后置回查：不信 200，必须确认状态真的变了 ---
     try:
@@ -195,6 +227,8 @@ async def tool_release_reserve(order_no: str, reason: str = "Agent 自动释放�
                 "执行返回成功但回查仍有 LOCKED 预占，判定未生效",
                 {"verified": False, "stillLocked": len(still_locked)},
             )
+        if not after or not all(row.get("reserveStatus") == "RELEASED" for row in after) or _targets(locked) - _targets(after):
+            return unknown("RELEASE_RESERVE", "释放已提交，但目标预占缺失或状态冲突，需复核")
     except Exception as exc:
         logger.warning("释放已提交，但回查失败，判定 UNKNOWN，订单 %s: %s", order_no, exc)
         return ToolResult(
@@ -203,7 +237,41 @@ async def tool_release_reserve(order_no: str, reason: str = "Agent 自动释放�
             {"verified": None, "status": "UNKNOWN"},
         )
 
-    return ToolResult(True, "RELEASE_RESERVE", "预占已释放并回查确认", {"verified": True})
+    qty = response.get("releasedQty")
+    if qty == 0:
+        return ToolResult(True, "RELEASE_RESERVE", "其他请求已释放", {"skipped": True, "releasedQty": 0})
+    return ToolResult(True, "RELEASE_RESERVE", "预占已释放并回查确认",
+                      {"verified": True, "releasedQty": qty if type(qty) is int and qty > 0 else 0})
+
+
+async def _submit(client, url: str, payload: dict, action: str) -> dict | ToolResult:
+    try:
+        headers = await get_auth_headers()
+    except Exception as exc:
+        return ToolResult(False, action, f"请求未发送：{exc}")
+    try:
+        resp = await client.post(url, json=payload, headers=headers)
+        if resp.status_code != 200:
+            return unknown(action, f"提交结果不确定：HTTP {resp.status_code}")
+        body = resp.json()
+        if not isinstance(body.get("code"), int):
+            return unknown(action, "写入响应缺少业务状态")
+        if body["code"] in (500, 1014):
+            return unknown(action, "下游执行结果不确定，需复核")
+        if body["code"] != 200:
+            return ToolResult(False, action, f"业务失败：{body.get('message')}")
+        quantity = resp.headers.get("X-Released-Qty")
+        return {"releasedQty": int(quantity)} if isinstance(quantity, str) and quantity.isdecimal() else {}
+    except Exception as exc:
+        return unknown(action, f"提交结果不确定：{type(exc).__name__}")
+
+
+async def delivery_verified(order_no: str) -> bool:
+    order = await tool_query_order(order_no)
+    if order.get("status") not in ("DELIVERING", "SIGNED"):
+        return False
+    rows = await tool_query_reserve(order_no)
+    return bool(rows) and all(row.get("reserveStatus") == "DEDUCTED" for row in rows)
 
 
 async def tool_retry_deliver(order_no: str) -> ToolResult:
@@ -225,26 +293,18 @@ async def tool_retry_deliver(order_no: str) -> ToolResult:
             f"前置校验拒绝：订单状态为 {status}，仅配送异常/配送中可重试",
         )
 
-    client = get_http_client()
-    url = f"{settings.flash_oms_base_url.rstrip('/')}/orders/{order_no}/deliver"
+    if status == "DELIVER_EXCEPTIONAL":
+        url = f"{settings.flash_oms_base_url.rstrip('/')}/orders/{order_no}/deliver"
+        response = await _submit(get_http_client(), url, {}, "RETRY_DELIVER")
+        if isinstance(response, ToolResult):
+            return response
     try:
-        resp = await client.post(url, json={}, headers=await get_auth_headers())
+        if not await delivery_verified(order_no):
+            return unknown("RETRY_DELIVER", "配送与出库状态未能确认，需复核")
     except Exception as exc:
-        return ToolResult(False, "RETRY_DELIVER", f"调用异常：{type(exc).__name__}: {exc}")
-
-    if resp.status_code != 200:
-        return ToolResult(False, "RETRY_DELIVER", f"HTTP {resp.status_code}: {resp.text[:160]}")
-    body = resp.json()
-    if body.get("code") != 200:
-        return ToolResult(False, "RETRY_DELIVER", f"业务失败：{body.get('message')}")
-
-    # 后置回查
-    try:
-        after = await tool_query_order(order_no)
-        if str(after.get("status") or "").upper() == "DELIVER_EXCEPTIONAL":
-            return ToolResult(False, "RETRY_DELIVER", "执行后状态仍为异常态，判定未生效", {"verified": False})
-    except Exception:
-        pass
+        return unknown("RETRY_DELIVER", f"配送回查异常，需复核：{exc}")
+    if status == "DELIVERING":
+        return ToolResult(True, "RETRY_DELIVER", "已在配送中", {"skipped": True, "verified": True})
 
     return ToolResult(True, "RETRY_DELIVER", "配送已重试并回查确认", {"verified": True})
 
@@ -309,19 +369,23 @@ async def create_replenishment_task(
                     (task_no, warehouse_id, sku_id, sku_code, suggested_qty,
                      current_qty, risk_level, source, status, reason, trace_id)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,'AGENT','PENDING',%s,%s)
+                    ON DUPLICATE KEY UPDATE task_no=task_no
                     """,
                     (task_no, warehouse_id, None, sku_code, suggested_qty,
                      current_qty, risk_level, (reason or "")[:512], trace_id or None),
                 )
                 # 后置回查
                 await cur.execute(
-                    "SELECT task_no, status FROM wms_replenishment_task WHERE task_no=%s",
-                    (task_no,),
+                    "SELECT task_no, status, suggested_qty FROM wms_replenishment_task "
+                    "WHERE warehouse_id=%s AND sku_code=%s AND status='PENDING' AND deleted=0",
+                    (warehouse_id, sku_code),
                 )
                 back = await cur.fetchone()
                 if not back:
-                    return ToolResult(False, "CREATE_REPLENISHMENT",
-                                      "写入后回查未找到记录，判定未生效")
+                    return unknown("CREATE_REPLENISHMENT", "写入后回查未找到记录，需复核")
+                if back[0] != task_no:
+                    return ToolResult(True, "CREATE_REPLENISHMENT", "并发补货任务已存在，幂等复用",
+                                      {"taskNo": back[0], "suggestedQty": back[2], "reused": True})
                 return ToolResult(
                     True, "CREATE_REPLENISHMENT",
                     f"已创建补货任务 {back[0]}（状态 {back[1]}，建议补 {suggested_qty} 件）",
@@ -330,7 +394,7 @@ async def create_replenishment_task(
                 )
     except Exception as exc:
         logger.warning("创建补货任务失败: %s", exc)
-        return ToolResult(False, "CREATE_REPLENISHMENT", f"落库失败: {type(exc).__name__}: {exc}")
+        return unknown("CREATE_REPLENISHMENT", f"补货落库异常，需复核：{type(exc).__name__}")
 
 
 async def execute_action(action: str, order_no: str, reason: str = "") -> ToolResult:

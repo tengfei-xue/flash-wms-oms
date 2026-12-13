@@ -17,7 +17,7 @@ from typing import Any
 
 from langchain_core.tools import tool
 
-from app.agent import business_tools
+from app.agent import action_executor, business_tools
 from app.agent.order_reader import fetch_candidate_orders
 
 logger = logging.getLogger(__name__)
@@ -164,8 +164,8 @@ async def release_reserve(order_no: str, reason: str = "Agent 自动释放僵死
         order_no: 订单号
         reason: 处置理由，用于审计记录
     """
-    result = await business_tools.tool_release_reserve(order_no, reason)
-    return json.dumps(result.to_dict(), ensure_ascii=False)
+    result = await action_executor.execute("RELEASE_RESERVE", order_no, reason)
+    return json.dumps(result, ensure_ascii=False)
 
 
 @tool
@@ -176,8 +176,8 @@ async def retry_deliver(order_no: str) -> str:
     Args:
         order_no: 订单号
     """
-    result = await business_tools.tool_retry_deliver(order_no)
-    return json.dumps(result.to_dict(), ensure_ascii=False)
+    result = await action_executor.execute("RETRY_DELIVER", order_no)
+    return json.dumps(result, ensure_ascii=False)
 
 
 @tool
@@ -200,15 +200,11 @@ async def create_replenishment(
         risk_level: 风险等级，INFO / WARNING / CRITICAL
         reason: 补货理由
     """
-    result = await business_tools.create_replenishment_task(
-        warehouse_id=warehouse_id,
-        sku_code=sku_code,
-        suggested_qty=suggested_qty,
-        current_qty=current_qty,
-        risk_level=risk_level,
-        reason=reason,
+    result = await action_executor.execute(
+        "CREATE_REPLENISHMENT", "", reason, warehouse_id=warehouse_id, sku_code=sku_code,
+        replenishment={"suggested_qty": suggested_qty, "current_qty": current_qty, "risk_level": risk_level},
     )
-    return json.dumps(result.to_dict(), ensure_ascii=False)
+    return json.dumps(result, ensure_ascii=False)
 
 
 # ================================================================ 工具集

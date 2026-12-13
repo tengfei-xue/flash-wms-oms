@@ -13,6 +13,27 @@ from app.agent.business_tools import (
 from app.core.exceptions import DownstreamError
 
 
+@pytest.fixture(autouse=True)
+def expired_order():
+    with patch("app.agent.order_reader.fetch_order_detail_with_age", return_value={
+        "ageMinutes": 31, "orderStatus": "PENDING_PAYMENT",
+    }) as lookup:
+        yield lookup
+
+
+@pytest.mark.asyncio
+async def test_recent_order_cannot_release(expired_order):
+    expired_order.return_value = {"ageMinutes": 1, "orderStatus": "PENDING_PAYMENT"}
+    with patch("app.agent.business_tools.tool_query_order", return_value={"status": "PENDING_PAYMENT"}), patch(
+        "app.agent.business_tools.tool_query_reserve", return_value=[]
+    ), patch("app.agent.business_tools.get_http_client") as client, patch(
+        "app.agent.business_tools.get_auth_headers", return_value={}
+    ):
+        result = await tool_release_reserve("ORD1")
+    assert not result.ok and "支付窗口" in result.detail
+    client.return_value.post.assert_not_called()
+
+
 # ---------------------------------------------------------------- 前置状态校验
 @pytest.mark.asyncio
 async def test_release_rejected_when_order_not_pending_payment():
@@ -52,6 +73,7 @@ async def test_release_rejected_when_inventory_inconsistent():
     resp = MagicMock()
     resp.status_code = 200
     resp.json.return_value = {
+        "code": 200,
         "data": [{"skuCode": "SKU001", "warehouseId": 1, "lockedQty": 0}]
     }
     with patch(
@@ -78,6 +100,12 @@ async def test_release_rejected_when_inventory_inconsistent():
     [
         pytest.param(Exception("network"), id="query_exception"),
         pytest.param(MagicMock(status_code=503), id="http_503"),
+        pytest.param(MagicMock(status_code=200, **{"json.return_value": {"code": 500}}), id="business_error"),
+        pytest.param(MagicMock(status_code=200, **{"json.return_value": {"code": 200, "data": None}}), id="null"),
+        pytest.param(MagicMock(status_code=200, **{"json.return_value": {"code": 200, "data": []}}), id="missing"),
+        pytest.param(MagicMock(status_code=200, **{"json.return_value": {"code": 200, "data": [
+            {"reserveStatus": "DEDUCTED", "reserveQty": 1, "skuCode": "SKU001"}
+        ]}}), id="deducted"),
     ],
 )
 async def test_release_submitted_but_recheck_failed_returns_unknown(recheck):
@@ -89,6 +117,7 @@ async def test_release_submitted_but_recheck_failed_returns_unknown(recheck):
     }
     stats_resp = MagicMock(status_code=200)
     stats_resp.json.return_value = {
+        "code": 200,
         "data": [{"skuCode": "SKU001", "warehouseId": 1, "lockedQty": 10}]
     }
     post_resp = MagicMock(status_code=200)
@@ -124,6 +153,7 @@ async def test_release_fails_verify_when_still_locked():
     stats_resp = MagicMock()
     stats_resp.status_code = 200
     stats_resp.json.return_value = {
+        "code": 200,
         "data": [{"skuCode": "SKU001", "warehouseId": 1, "lockedQty": 99}]
     }
 
@@ -161,6 +191,7 @@ async def test_release_success_after_verify_passes():
     stats_resp = MagicMock()
     stats_resp.status_code = 200
     stats_resp.json.return_value = {
+        "code": 200,
         "data": [{"skuCode": "SKU001", "warehouseId": 1, "lockedQty": 10}]
     }
 
@@ -189,6 +220,19 @@ async def test_release_success_after_verify_passes():
 
 
 # ---------------------------------------------------------------- 重试配送
+@pytest.mark.asyncio
+async def test_delivery_submitted_but_recheck_failed_returns_unknown():
+    with patch("app.agent.business_tools.tool_query_order", side_effect=[
+        {"status": "DELIVER_EXCEPTIONAL"}, Exception("network")
+    ]), patch("app.agent.business_tools.get_http_client") as client, patch(
+        "app.agent.business_tools.get_auth_headers", return_value={}
+    ):
+        client.return_value.post = AsyncMock(return_value=MagicMock(status_code=200, **{"json.return_value": {"code": 200}}))
+        result = await tool_retry_deliver("ORD1")
+    client.return_value.post.assert_awaited_once()
+    assert not result.ok and result.data["status"] == "UNKNOWN"
+
+
 @pytest.mark.asyncio
 async def test_retry_deliver_rejected_for_wrong_status():
     """非配送异常态不得重试"""
@@ -230,8 +274,8 @@ async def test_consistency_check_passes_when_no_locked():
 
 
 @pytest.mark.asyncio
-async def test_consistency_check_ignores_when_stats_unavailable():
-    """查不到库存统计时不阻断（交由 WMS 自身校验）"""
+async def test_consistency_check_rejects_when_stats_unavailable():
+    """查不到库存统计时禁止自动释放"""
     with patch(
         "app.agent.business_tools.get_auth_headers", new=AsyncMock(return_value={})
     ), patch("app.agent.business_tools.get_http_client") as client:
@@ -239,4 +283,4 @@ async def test_consistency_check_ignores_when_stats_unavailable():
         out = await _check_release_consistency(
             "ORD1", [{"reserveStatus": "LOCKED", "reserveQty": 1, "skuCode": "SKU001"}], 1
         )
-    assert out is None
+        assert out is not None

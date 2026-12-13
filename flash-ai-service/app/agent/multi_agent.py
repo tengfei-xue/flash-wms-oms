@@ -20,8 +20,8 @@ Supervisor 的责任：
   3. 决定何时结束
 
 安全边界：
-  - 只有 FulfillmentFixer 挂载写工具
-  - InventoryAnalyst 与 ReplenishmentPlanner 分别只读 / 只补货
+  - 演练模式下所有子智能体只挂载只读工具
+  - 正常模式下只有履约修复和补货规划可执行各自的写操作
   - Supervisor 本身不直接调业务工具
 """
 
@@ -41,6 +41,8 @@ from app.agent.agent_tools import (
     WRITE_TOOLS,
 )
 from app.core.llm import get_llm, is_llm_configured
+from app.agent.action_executor import current_trace
+from app.repositories.agent_action_repo import new_trace_id
 
 logger = logging.getLogger(__name__)
 
@@ -158,7 +160,14 @@ async def _run_specialist(system_prompt: str, tools: list, task: str) -> dict[st
             except Exception as exc:
                 content = json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
             messages.append(_tool_msg(call.get("id") or name, content))
-            executed.append({"tool": name, "args": args, "ok": '"ok": true' in content.lower()})
+            try:
+                parsed = json.loads(content)
+                if not isinstance(parsed, dict):
+                    parsed = {}
+            except ValueError:
+                parsed = {}
+            executed.append({"tool": name, "args": args, "ok": parsed.get("ok") is True,
+                             "status": parsed.get("status"), "actionId": parsed.get("actionId")})
 
     # 最后一条 AI 消息即结论
     conclusion = ""
@@ -211,8 +220,10 @@ async def _decide_next(state: MultiAgentState) -> tuple[str, str]:
     return "FINISH", "降级：全部已执行"
 
 
-def build_multi_agent_graph():
+def build_multi_agent_graph(*, dry_run: bool = False):
     """构建 Supervisor + 三个子智能体的图"""
+    fixer_tools = READONLY_TOOLS if dry_run else READONLY_TOOLS + WRITE_TOOLS
+    planner_tools = READONLY_TOOLS if dry_run else READONLY_TOOLS + REPLENISH_TOOLS
 
     async def supervisor(state: MultiAgentState) -> dict[str, Any]:
         nxt, reason = await _decide_next(state)
@@ -237,9 +248,11 @@ def build_multi_agent_graph():
         }
 
     async def run_fixer(state: MultiAgentState) -> dict[str, Any]:
+        instruction = "根据以下诊断结论建议修复方案" if dry_run else "根据以下诊断结论执行修复动作"
         r = await _run_specialist(
-            FIXER_PROMPT, READONLY_TOOLS + WRITE_TOOLS,
-            f"根据以下诊断结论执行修复动作：{state.get('findings') or state['task']}",
+            "履约演练：只查询订单与预占，提出修复建议，不得声称已执行。" if dry_run else FIXER_PROMPT,
+            fixer_tools,
+            f"{instruction}：{state.get('findings') or state['task']}",
         )
         acts = [t for t in r["toolExecutions"]
                 if t["tool"] in ("release_reserve", "retry_deliver")]
@@ -251,9 +264,11 @@ def build_multi_agent_graph():
         }
 
     async def run_planner(state: MultiAgentState) -> dict[str, Any]:
+        instruction = "根据以下诊断结论建议补货量" if dry_run else "根据以下诊断结论创建补货任务"
         r = await _run_specialist(
-            PLANNER_PROMPT, READONLY_TOOLS + REPLENISH_TOOLS,
-            f"根据以下诊断结论创建补货任务：{state.get('findings') or state['task']}",
+            "补货演练：只查询库存并建议补货量，不得声称已创建任务。" if dry_run else PLANNER_PROMPT,
+            planner_tools,
+            f"{instruction}：{state.get('findings') or state['task']}",
         )
         acts = [t for t in r["toolExecutions"] if t["tool"] == "create_replenishment"]
         return {
@@ -308,13 +323,13 @@ async def run_multi_agent(task: str, dry_run: bool = False) -> dict[str, Any]:
 
     Args:
         task: 任务描述，如「检查 SKU001 库存是否异常并处置」
-        dry_run: True 时只诊断不写（由 FulfillmentFixer / Planner 提示词约束）
+        dry_run: True 时只诊断和建议，执行图不挂载写工具
     """
     if not is_llm_configured():
         return {"ok": False, "error": "LLM 未配置"}
 
     started = time.perf_counter()
-    graph = build_multi_agent_graph()
+    graph = build_multi_agent_graph(dry_run=dry_run)
 
     init: MultiAgentState = {
         "messages": [],
@@ -328,8 +343,14 @@ async def run_multi_agent(task: str, dry_run: bool = False) -> dict[str, Any]:
     }
 
     try:
-        final = await graph.ainvoke(init)
+        trace_id = new_trace_id()
+        token = current_trace.set(trace_id)
+        try:
+            final = await graph.ainvoke(init)
+        finally:
+            current_trace.reset(token)
         return {
+            "traceId": trace_id,
             "ok": True,
             "task": task,
             "rounds": final.get("rounds", 0),

@@ -8,6 +8,7 @@ import uuid
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.clients.redis_client import get_redis
+from app.agent.action_review import review_pending
 from app.core.config import settings
 from app.core.exceptions import DownstreamError
 from app.services.alert_service import run_inventory_alert
@@ -100,6 +101,8 @@ def start_alert_scheduler() -> None:
         replace_existing=True, # 如果任务已存在，则替换
     )
     # 启动调度器
+    scheduler.add_job(review_pending, trigger="interval", minutes=1, id="action_review",
+                      max_instances=1, coalesce=True, replace_existing=True)
     scheduler.start()
 
 

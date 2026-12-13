@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.agent import business_tools
+from app.agent import action_executor
 from app.agent.fulfillment_cards import (
     ACTION_RISK,
     CANDIDATE_ACTIONS,
@@ -81,6 +81,7 @@ class AgentRunResult:
     executed: int = 0
     success: int = 0
     failed: int = 0
+    unknown: int = 0
     skipped: int = 0
     manual_required: int = 0
     released_qty: int = 0
@@ -98,6 +99,7 @@ class AgentRunResult:
             "executed": self.executed,
             "success": self.success,
             "failed": self.failed,
+            "unknown": self.unknown,
             "skipped": self.skipped,
             "manualRequired": self.manual_required,
             "releasedQty": self.released_qty,
@@ -275,7 +277,7 @@ def decide_by_rules(cards: list[Card], result: AgentRunResult) -> dict[str, dict
 
 
 # ---------------------------------------------------------------- 执行层
-async def execute_one(card: Card, decision: dict[str, Any], trace_id: str) -> dict[str, Any]:
+async def execute_one(card: Card, decision: dict[str, Any], trace_id: str, deadline=None) -> dict[str, Any]:
     """
     执行单个处置动作：审计落库 → 分级授权 → 执行 → 回查 → 更新终态。
     """
@@ -297,13 +299,20 @@ async def execute_one(card: Card, decision: dict[str, Any], trace_id: str) -> di
     except ValueError:
         pass
 
-    action_id = repo.new_action_id()
     before = {
         "orderStatus": card.order_status,
         "reserveQty": card.reserve_qty,
         "skuCodes": card.sku_codes,
     }
 
+    if action_enum != PlanAction.NO_ACTION and risk != RiskLevel.L3_MANUAL:
+        return await action_executor.execute(
+            action_enum.value, card.order_no, llm_reason, trace_id=trace_id, risk=risk.value,
+            card_type=card.card_type.value, before=before, warehouse_id=card.warehouse_id,
+            sku_code=card.sku_codes[0] if card.sku_codes else None, deadline=deadline,
+        )
+
+    action_id = repo.new_action_id()
     await repo.insert_action(
         action_id=action_id,
         trace_id=trace_id,
@@ -330,35 +339,6 @@ async def execute_one(card: Card, decision: dict[str, Any], trace_id: str) -> di
                                  detail=f"L3 需人工确认：{action_enum.value}")
         return {"orderNo": card.order_no, "action": action_enum.value, "status": "MANUAL",
                 "reason": llm_reason}
-
-    # ---- 执行 ----
-    started = time.perf_counter()
-    try:
-        tool_result = await asyncio.wait_for(
-            business_tools.execute_action(action_enum.value, card.order_no, llm_reason),
-            timeout=60,
-        )
-    except asyncio.TimeoutError:
-        elapsed = int((time.perf_counter() - started) * 1000)
-        await repo.finish_action(action_id, status="FAILED", ok=False,
-                                 detail="执行超时（>60s）", elapsed_ms=elapsed)
-        return {"orderNo": card.order_no, "action": action_enum.value,
-                "status": "FAILED", "reason": "执行超时"}
-
-    elapsed = int((time.perf_counter() - started) * 1000)
-    after = {"ok": tool_result.ok, "detail": tool_result.detail, **(tool_result.data or {})}
-
-    if tool_result.ok:
-        await repo.finish_action(action_id, status="SUCCESS", ok=True,
-                                 detail=tool_result.detail, after_state=after, elapsed_ms=elapsed)
-        return {"orderNo": card.order_no, "action": action_enum.value, "status": "SUCCESS",
-                "reason": llm_reason, "detail": tool_result.detail,
-                "releasedQty": card.reserve_qty if action_enum == PlanAction.RELEASE_RESERVE else 0}
-
-    await repo.finish_action(action_id, status="FAILED", ok=False,
-                             detail=tool_result.detail, after_state=after, elapsed_ms=elapsed)
-    return {"orderNo": card.order_no, "action": action_enum.value, "status": "FAILED",
-            "reason": llm_reason, "detail": tool_result.detail}
 
 
 def _risk_rank(level: RiskLevel) -> int:
@@ -423,18 +403,14 @@ async def run_agent(limit: int = MAX_ACTIONS_PER_RUN, dry_run: bool = False) -> 
         # 并发度保守设为 8，避免对 WMS 造成瞬时压力；
         # 同一 SKU 的释放由 WMS 侧 SKU 锁串行保障，并发不会破坏正确性。
         sem = asyncio.Semaphore(EXECUTE_CONCURRENCY)
-        done_counter = {"n": 0}
 
         async def _run(card: Card, decision: dict[str, Any]) -> dict[str, Any] | None:
-            nonlocal done_counter
             if time.perf_counter() > deadline:
                 return None
             async with sem:
                 if time.perf_counter() > deadline:
                     return None
-                rec = await execute_one(card, decision, trace_id)
-                done_counter["n"] += 1
-                return rec
+                return await execute_one(card, decision, trace_id, deadline)
 
         pairs = [(c, decisions[c.order_no]) for c in cards if c.order_no in decisions]
         result.skipped = len(cards) - len(pairs)
@@ -450,15 +426,19 @@ async def run_agent(limit: int = MAX_ACTIONS_PER_RUN, dry_run: bool = False) -> 
                     result.failed += 1
                 else:
                     result.skipped += 1
+                    result.actions.append({"orderNo": card.order_no, "status": "SKIPPED", "reason": "批次超时，未开始"})
                 continue
-            result.executed += 1
             result.actions.append(rec)
             st = rec.get("status")
+            if st in ("SUCCESS", "FAILED", "UNKNOWN"):
+                result.executed += 1
             if st == "SUCCESS":
                 result.success += 1
                 result.released_qty += int(rec.get("releasedQty") or 0)
             elif st == "FAILED":
                 result.failed += 1
+            elif st == "UNKNOWN":
+                result.unknown += 1
             elif st == "MANUAL":
                 result.manual_required += 1
             else:

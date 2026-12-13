@@ -42,10 +42,11 @@ async def fetch_order_detail_with_age(order_no: str) -> dict[str, Any]:
     """
     pool = get_mysql_pool()
     sql = """
-        SELECT order_no, order_status, create_time
+        SELECT order_no, order_status, create_time, TIMESTAMPDIFF(MINUTE, create_time, NOW())
         FROM oms_order
         WHERE order_no = %s AND deleted = 0
         LIMIT 1
+        FOR SHARE
     """
     async with pool.acquire() as conn:
         async with conn.cursor() as cur:
@@ -55,16 +56,13 @@ async def fetch_order_detail_with_age(order_no: str) -> dict[str, Any]:
     if not row:
         return {}
 
-    _, status, create_time = row
-    age = 0
-    if isinstance(create_time, datetime):
-        age = max(0, int((datetime.now() - create_time).total_seconds() // 60))
+    _, status, create_time, age = row
 
     return {
         "orderNo": row[0],
         "orderStatus": status,
         "createTime": create_time.strftime("%Y-%m-%d %H:%M:%S") if isinstance(create_time, datetime) else str(create_time),
-        "ageMinutes": age,
+        "ageMinutes": max(0, age or 0),
     }
 
 

@@ -141,10 +141,10 @@ async def test_replenishment_reuses_pending_task():
 @pytest.mark.asyncio
 async def test_replenishment_inserts_and_verifies():
     """无既有任务时应插入，并回查确认存在"""
-    cur = _FakeCursor(scripted=[None, ("RPL_NEW_001", "PENDING")])
+    cur = _FakeCursor(scripted=[None, ("RPL_NEW_001", "PENDING", 200)])
     with patch(
         "app.clients.mysql_client.get_mysql_pool", return_value=_FakePool(cur)
-    ):
+    ), patch("app.agent.business_tools.uuid.uuid4", return_value=MagicMock(hex="_NEW_001")):
         r = await create_replenishment_task(1, "SKU001", 200, current_qty=10)
     assert r.ok is True
     assert r.data["verified"] is True

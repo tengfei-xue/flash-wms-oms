@@ -143,7 +143,7 @@ async def test_execute_l1_success():
     class _R:
         ok = True
         detail = "预占已释放并回查确认"
-        data = {"verified": True}
+        data = {"verified": True, "releasedQty": 2}
 
         def to_dict(self):
             return {"ok": True}

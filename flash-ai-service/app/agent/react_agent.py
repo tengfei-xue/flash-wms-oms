@@ -37,7 +37,7 @@ from langgraph.graph import END, StateGraph
 
 from app.agent import business_tools
 from app.agent.agent_tools import READONLY_TOOLS, ALL_TOOLS
-from app.agent.fulfillment_cards import ACTION_RISK, PlanAction, RiskLevel
+from app.agent.action_executor import current_trace
 from app.core.config import settings
 from app.core.llm import get_llm, is_llm_configured
 from app.repositories import agent_action_repo as repo
@@ -147,7 +147,7 @@ def build_graph(allow_write: bool = True):
             made += 1
 
             # 记录写动作，供审计
-            if name in ("release_reserve", "retry_deliver"):
+            if name in ("release_reserve", "retry_deliver", "create_replenishment"):
                 try:
                     parsed = json.loads(content)
                 except Exception:
@@ -155,7 +155,9 @@ def build_graph(allow_write: bool = True):
                 writes.append(
                     {
                         "orderNo": args.get("order_no") or state["order_no"],
-                        "action": "RELEASE_RESERVE" if name == "release_reserve" else "RETRY_DELIVER",
+                        "action": name.upper(),
+                        "actionId": parsed.get("actionId"),
+                        "status": parsed.get("status", "FAILED"),
                         "ok": bool(parsed.get("ok")),
                         "detail": str(parsed.get("detail") or "")[:200],
                         "elapsedMs": elapsed,
@@ -263,7 +265,7 @@ def build_graph(allow_write: bool = True):
 
 
 # ---------------------------------------------------------------- 执行入口
-async def diagnose_and_fix(order_no: str, allow_write: bool = True) -> dict[str, Any]:
+async def diagnose_and_fix(order_no: str, allow_write: bool = True, trace_id=None) -> dict[str, Any]:
     """
     对单个订单跑一次 ReAct 诊断与处置。
 
@@ -298,8 +300,14 @@ async def diagnose_and_fix(order_no: str, allow_write: bool = True) -> dict[str,
     }
 
     try:
-        final = await graph.ainvoke(init_state)
+        trace_id = trace_id or repo.new_trace_id()
+        token = current_trace.set(trace_id)
+        try:
+            final = await graph.ainvoke(init_state)
+        finally:
+            current_trace.reset(token)
         return {
+            "traceId": trace_id,
             "orderNo": order_no,
             "ok": True,
             "summary": final.get("final_summary") or "",
@@ -345,38 +353,14 @@ async def run_react_agent(limit: int = MAX_ORDERS_PER_RUN, dry_run: bool = False
 
     results = []
     for card in cards:
-        r = await diagnose_and_fix(card.order_no, allow_write=not dry_run)
+        r = await diagnose_and_fix(card.order_no, allow_write=not dry_run, trace_id=trace_id)
         r["cardType"] = card.card_type.value
         r["reserveQty"] = card.reserve_qty
         results.append(r)
 
-        # 写动作落审计
-        if not dry_run:
-            for w in r.get("writeActions") or []:
-                action_id = repo.new_action_id()
-                try:
-                    risk = ACTION_RISK.get(PlanAction(w["action"]), RiskLevel.L3_MANUAL)
-                    await repo.insert_action(
-                        action_id=action_id, trace_id=trace_id,
-                        order_no=w["orderNo"], card_type=card.card_type.value,
-                        plan_action=w["action"], risk_level=risk.value,
-                        warehouse_id=card.warehouse_id,
-                        sku_code=card.sku_codes[0] if card.sku_codes else None,
-                        status="PLANNED",
-                        before_state={"reserveQty": card.reserve_qty},
-                        reason=(r.get("summary") or "")[:512],
-                    )
-                    await repo.finish_action(
-                        action_id, status="SUCCESS" if w["ok"] else "FAILED",
-                        ok=bool(w["ok"]), detail=w.get("detail", ""),
-                        elapsed_ms=w.get("elapsedMs"),
-                    )
-                except Exception as exc:
-                    logger.warning("审计落库失败: %s", exc)
-
     success = sum(1 for r in results if r.get("ok") and r.get("writeActions"))
     released = sum(
-        len([w for w in (r.get("writeActions") or []) if w.get("ok")])
+        len([w for w in (r.get("writeActions") or []) if w.get("status") == "SUCCESS"])
         for r in results
     )
 
